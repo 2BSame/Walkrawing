@@ -1,0 +1,7 @@
+numpy
+pandas
+scipy
+pretty_midi
+folium
+matplotlib
+lameenc
