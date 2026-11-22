@@ -146,6 +146,12 @@
       return w && w.walkCoverApp && st && st.textContent !== '준비' ? w : null;
     });
   }
+  // 표지 편집기를 (다시) 읽고, 새 페이지가 다 뜬 뒤에 돌려준다.
+  // load를 기다리지 않으면 이미 열려 있던 편집기(곧 사라질 옛 페이지)를 붙잡았다가, 다시 읽히는 도중의 빈 페이지를 건드린다.
+  async function loadFrame(frame, go) {
+    await new Promise((res) => { frame.addEventListener('load', res, { once: true }); go(); });
+    return frameReady(frame);
+  }
   async function openCoverEditor(a) {
     state.coverAlbum = a;
     state.coverReady = false;
@@ -158,8 +164,7 @@
     updateCoverProgress();
     const frame = $('coverFrame');
     try {
-      frame.src = '/cover_studio/index.html';
-      let w = await frameReady(frame);
+      let w = await loadFrame(frame, () => { frame.src = `/cover_studio/index.html?t=${Date.now()}`; });
       // 이 앨범 기간의 기록을 표지 앱에 넣는다(이미 있으면 건너뜀)
       const src = await api(`/api/sources?demo=${a.demo ? 1 : 0}`);
       const inPeriod = periodDates(a);
@@ -171,6 +176,11 @@
         const files = await Promise.all(missing.map(async (r) => new File([await (await fetch(r.file_url)).blob()], r.file_url.split('/').pop(), { type: 'application/zip' })));
         await w.walkCoverApp.loadFiles(files);
       }
+      // 이 기간인데 앨범 기록이 아닌 것(예: 진짜 기록 앨범인데 남아 있던 가짜 기록)은 표지 편집기에서 뺀다.
+      // 표지 편집기는 그날 기록을 모두 묶어 그리므로, 빼지 않으면 곡에 없는 길이 표지에 섞인다. 원본 zip은 그대로다.
+      const want = new Set(recs.map((r) => r.label));
+      const extra = Array.from(w.walkCoverApp.records.values()).filter((d) => inPeriod(w.WC.period.dayKey(d)) && !want.has(d.label));
+      for (const d of extra) { w.walkCoverApp.records.delete(d.id); await w.WC.storage.remove(d.id); }
       // 기간을 이 앨범에 맞춰 놓고 다시 연다
       const sel = JSON.parse(w.localStorage.getItem(COVER_SEL_KEY) || '{}');
       sel.mode = a.scope;
@@ -179,14 +189,12 @@
       sel.titles[a.scope] = null;
       if (a.scope === 'day') {
         const labels = new Set(recs.map((r) => r.label));
-        const mine = Array.from(w.walkCoverApp.records.values()).filter((d) => labels.has(d.label));
+        const mine = Array.from(w.walkCoverApp.records.values()).filter((d) => labels.has(d.label));   // 그날 아무 기록이나 고르면 그날 전체가 묶인다
         mine.sort((x, y) => (y.stats.steps || 0) - (x.stats.steps || 0));
         if (mine[0]) sel.recordId = mine[0].id;
       } else sel.anchors[a.scope] = a.scope === 'week' ? a.anchor : a.target;
       w.localStorage.setItem(COVER_SEL_KEY, JSON.stringify(sel));
-      w.location.reload();
-      await new Promise((r) => setTimeout(r, 150));
-      w = await frameReady(frame);
+      w = await loadFrame(frame, () => w.location.reload());
       $('frameCover').hidden = true;
       state.coverReady = true;
       $('btnCoverOk').disabled = false;
