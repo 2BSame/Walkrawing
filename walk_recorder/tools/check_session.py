@@ -31,6 +31,9 @@ import pandas as pd
 # 앱(SensorLoggerFormat.kt, SessionMetadata.kt)과 같은 머리줄. 한쪽을 바꾸면 다른 쪽도 바꾼다.
 HEADERS = {
     "TotalAcceleration.csv": "time,seconds_elapsed,z,y,x",
+    "Accelerometer.csv": "time,seconds_elapsed,z,y,x",
+    "Gyroscope.csv": "time,seconds_elapsed,z,y,x",
+    "Orientation.csv": "time,seconds_elapsed,qz,qy,qx,qw,roll,pitch,yaw",
     "Gravity.csv": "time,seconds_elapsed,z,y,x",
     "Location.csv": "time,seconds_elapsed,bearingAccuracy,speedAccuracy,verticalAccuracy,"
                     "horizontalAccuracy,speed,bearing,altitude,longitude,latitude",
@@ -41,6 +44,9 @@ HEADERS = {
                     "stop epoch time,stop reason",
 }
 REQUIRED = ["TotalAcceleration.csv", "Events.csv", "Metadata.csv"]
+# 가속도 말고 기록하는 움직임 센서(앱 RecorderConfig의 RECORD_* 로 켜고 끔)
+EXTRA_MOTION = {"Accelerometer.csv": "중력 제외 가속도", "Gyroscope.csv": "자이로",
+                "Orientation.csv": "방향", "Gravity.csv": "중력"}
 ACC_GAP_SEC = 1.0       # 음악 쪽 data_report와 같은 기준
 LOC_GAP_SEC = 10.0
 MIN_HZ = 45.0
@@ -247,6 +253,38 @@ def check(path, music_dir=None, quiet=False):
     else:
         say("[화면] 기록 중에 화면이 꺼진 적이 없습니다(백그라운드 시험이 아님).")
 
+    # 다른 움직임 센서(중력 제외 가속도, 자이로, 방향, 중력)
+    res["extra"] = {}
+    for name, label in EXTRA_MOTION.items():
+        df = s.csv(name)
+        if df is None:
+            continue
+        et = np.sort(pd.to_numeric(df["seconds_elapsed"], errors="coerce").dropna().to_numpy(float))
+        if len(et) < 2:
+            res["warn"].append(f"{name}에 행이 거의 없습니다({len(et)}행).")
+            continue
+        ehz = 1.0 / np.median(np.diff(et))
+        egaps = stream_gaps(et, ACC_GAP_SEC)
+        msg = f"[센서] {label}({name}): {len(et):,}행, 중앙 {ehz:.1f}Hz, {ACC_GAP_SEC:.0f}초 넘는 끊김 {len(egaps)}번"
+        if off_total > 0:
+            ecover = 1.0 - sum(overlap(a, b, offs) for a, b in egaps) / off_total
+            msg += f", 화면 꺼진 동안 기록 {ecover * 100:.1f}%"
+        if name == "Orientation.csv":
+            qn = np.sqrt(sum(pd.to_numeric(df[c], errors="coerce") ** 2 for c in ("qx", "qy", "qz", "qw")))
+            bad = int((abs(qn - 1) > 0.01).sum())
+            msg += f", 사원수 크기 1이 아닌 행 {bad}개"
+            if bad:
+                res["warn"].append(f"Orientation.csv에 단위 사원수가 아닌 행이 {bad}개 있습니다.")
+        say(msg)
+        res["extra"][name] = {"rows": len(et), "hz": ehz, "gaps": len(egaps)}
+        if egaps:
+            res["warn"].append(f"{label} 기록이 {ACC_GAP_SEC:.0f}초 넘게 끊긴 곳이 {len(egaps)}번 있습니다.")
+    sensors = str(m.get("sensors", ""))
+    for name in EXTRA_MOTION:
+        stem = name[:-4]
+        if stem in sensors.split("|") and name not in res["extra"]:
+            res["warn"].append(f"Metadata의 센서 목록에는 {stem}이 있는데 {name} 파일이 없습니다.")
+
     # GPS
     loc = s.csv("Location.csv")
     if loc is None or not len(loc):
@@ -375,6 +413,17 @@ def make_fake(out_zip, seed=0):
     files = {}
     files["TotalAcceleration.csv"] = lines(HEADERS["TotalAcceleration.csv"], [
         f"{epoch0_ns + n},{fmt_seconds(n)},{z:.6g},{y:.6g},{x:.6g}" for n, (x, y, z) in zip(ns, xyz)])
+    lin = xyz - 9.81 * up
+    files["Accelerometer.csv"] = lines(HEADERS["Accelerometer.csv"], [
+        f"{epoch0_ns + n},{fmt_seconds(n)},{z:.6g},{y:.6g},{x:.6g}" for n, (x, y, z) in zip(ns, lin)])
+    gyr = rng.normal(0, 0.05, (len(t), 3)) + np.where(walking, 0.3 * np.sin(phase / 2), 0.0)[:, None]
+    files["Gyroscope.csv"] = lines(HEADERS["Gyroscope.csv"], [
+        f"{epoch0_ns + n},{fmt_seconds(n)},{z:.6g},{y:.6g},{x:.6g}" for n, (x, y, z) in zip(ns, gyr)])
+    yaw = np.where(t < 120, 0.3, 1.87)                # 120초 무렵 모퉁이에서 90도 돈다
+    qz, qw = np.sin(-yaw / 2), np.cos(-yaw / 2)       # z축 회전만 하는 사원수(안드로이드 방위각은 음의 회전)
+    files["Orientation.csv"] = lines(HEADERS["Orientation.csv"], [
+        f"{epoch0_ns + n},{fmt_seconds(n)},{a:.6g},0,0,{b:.6g},0,0,{c:.6g}"
+        for n, a, b, c in zip(ns, qz, qw, yaw)])
 
     lat, lon, loc_rows = 36.5400, 128.8000, []
     for sec in range(int(dur)):
@@ -400,7 +449,7 @@ def make_fake(out_zip, seed=0):
         f"{epoch0_ns + int(x * 1e9)},{fmt_seconds(int(x * 1e9))},{e},{d}" for x, e, d in ev])
     files["Metadata.csv"] = lines(HEADERS["Metadata.csv"], [
         f"1,fake,{epoch0_ns // 1_000_000},walk_fake,Asia/Seoul,android,0.1.0,"
-        f"TotalAcceleration|Location|Pedometer,10,36,walk_recorder,completed,"
+        f"TotalAcceleration|Accelerometer|Gyroscope|Orientation|Location|Pedometer,10,36,walk_recorder,completed,"
         f"{epoch0_ns // 1_000_000 + 300_000},user"])
 
     out_zip = Path(out_zip)
@@ -425,6 +474,11 @@ def self_test(music_dir=None):
         ("배터리 4분에 4% = 시간당 60%", abs(r.get("battery_per_hour", 0) - 60) < 0.5),
         ("음악 쪽이 epoch 시간으로 읽음", "music" in r and r["music"]["basis"].startswith("epoch")),
         ("음악 쪽 가속도 행 수 같음", "music" in r and r["music"]["rows"].get("acc") == r["acc_rows"]),
+        ("중력 제외 가속도·자이로·방향 모두 약 60Hz, 끊김 1번",
+         all(abs(r["extra"].get(n, {}).get("hz", 0) - 60) < 1 and r["extra"][n]["gaps"] == 1
+             for n in ("Accelerometer.csv", "Gyroscope.csv", "Orientation.csv"))),
+        ("Accelerometer.csv가 있어도 음악 쪽은 TotalAcceleration.csv로 걸음을 찾음",
+         "music" in r and r["music"]["files"].get("acc") == "TotalAcceleration.csv"),
     ]
     print("\n===== 자체 시험 =====")
     for name, ok in expect:

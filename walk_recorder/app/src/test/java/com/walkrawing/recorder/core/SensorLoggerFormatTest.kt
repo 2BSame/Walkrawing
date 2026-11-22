@@ -22,6 +22,23 @@ class SensorLoggerFormatTest {
     }
 
     @Test
+    fun motionSensorFilesMatchSensorLoggerExport() {
+        // Sensor Logger 기록의 Accelerometer.csv, Gyroscope.csv, Orientation.csv 머리줄
+        assertEquals("Accelerometer.csv", SensorLoggerFormat.ACCELEROMETER)
+        assertEquals("Gyroscope.csv", SensorLoggerFormat.GYROSCOPE)
+        assertEquals("Orientation.csv", SensorLoggerFormat.ORIENTATION)
+        assertEquals("time,seconds_elapsed,qz,qy,qx,qw,roll,pitch,yaw", SensorLoggerFormat.ORIENTATION_HEADER)
+    }
+
+    @Test
+    fun orientationRowIsSensorLoggerOrder() {
+        val o = Orientation(qx = 0.1f, qy = 0.2f, qz = 0.3f, qw = 0.9f, roll = 0.4f, pitch = -0.5f, yaw = 1.5f)
+        assertEquals("7,0.5,0.3,0.2,0.1,0.9,0.4,-0.5,1.5", SensorLoggerFormat.orientationRow(7, 500_000_000, o))
+        assertEquals(SensorLoggerFormat.ORIENTATION_HEADER.split(',').size,
+            SensorLoggerFormat.orientationRow(7, 0, o).split(',').size)
+    }
+
+    @Test
     fun xyzRowIsZyxOrder() {
         val row = SensorLoggerFormat.xyzRow(1794877890998342000L, 97_341_796L, -0.93f, 3.62f, 7.88f)
         assertEquals("1794877890998342000,0.097341796,7.88,3.62,-0.93", row)

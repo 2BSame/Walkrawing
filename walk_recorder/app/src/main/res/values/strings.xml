@@ -31,6 +31,10 @@
     <string name="warn_no_accelerometer">가속도 센서를 쓸 수 없습니다. 걸음을 감지할 수 없습니다.</string>
     <string name="warn_no_step_permission">신체 활동 권한이 없어 폰 만보기를 기록하지 않습니다.</string>
     <string name="warn_no_step_sensor">이 폰에는 만보기 센서가 없습니다.</string>
+    <string name="warn_no_sensor">이 폰에서는 %1$s 센서를 쓸 수 없어 빼고 기록합니다.</string>
+    <string name="sensor_linear_acc">중력 제외 가속도</string>
+    <string name="sensor_gyroscope">자이로</string>
+    <string name="sensor_orientation">방향(회전 벡터)</string>
     <string name="warn_no_location">위치 권한이 없어 GPS 없이 기록합니다(지도·거리·모퉁이 빠짐).</string>
     <string name="warn_coarse_location">대략적인 위치만 허용되어 GPS 정확도가 낮습니다.</string>
     <string name="warn_location_off">폰의 위치(GPS)가 꺼져 있습니다. 빠른 설정에서 켜세요.</string>

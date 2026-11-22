@@ -3,10 +3,23 @@ package com.walkrawing.recorder
 /** 기록 설정. 여기 숫자만 바꾸면 다음 기록부터 적용된다. */
 object RecorderConfig {
     /**
-     * 가속도 요청 간격(마이크로초). 10_000 = 100Hz로, Sensor Logger 기본값(10ms)과 같다.
-     * 실제 빈도는 기종이 정한다(SM-A546S + Sensor Logger에서 약 60Hz). 음악 쪽은 45Hz 이상이면 된다.
+     * 움직임 센서(가속도·중력 제외 가속도·자이로·방향) 요청 간격(마이크로초).
+     * 10_000 = 100Hz로, Sensor Logger 기본값(10ms)과 같다. 실제 빈도는 기종이 정한다
+     * (SM-A546S + Sensor Logger에서 약 60Hz). 음악 쪽은 가속도가 45Hz 이상이면 된다.
      */
     const val ACC_SAMPLING_US = 10_000
+
+    // 기록할 센서. Sensor Logger로 기록하던 구성(Accelerometer, Gyroscope, Orientation, Location, Pedometer)과 같다.
+    // TotalAcceleration(중력 포함 가속도)과 Location, Pedometer는 항상 기록한다. 음악 쪽은 TotalAcceleration으로 걸음을 찾는다.
+
+    /** 중력을 뺀 가속도(Accelerometer.csv, TYPE_LINEAR_ACCELERATION). Sensor Logger의 Accelerometer와 같은 뜻이다. */
+    const val RECORD_LINEAR_ACC = true
+
+    /** 자이로(Gyroscope.csv, rad/s, TYPE_GYROSCOPE). */
+    const val RECORD_GYROSCOPE = true
+
+    /** 방향(Orientation.csv: 사원수 + roll·pitch·yaw 라디안, TYPE_ROTATION_VECTOR). 지자기 센서도 같이 켜진다. */
+    const val RECORD_ORIENTATION = true
 
     /**
      * 센서 배치 지연(마이크로초). 센서 칩이 이만큼 모았다가 한 번에 보낸다. CPU를 덜 깨운다.
@@ -14,7 +27,7 @@ object RecorderConfig {
      */
     const val SENSOR_BATCH_US = 1_000_000
 
-    /** 중력(Gravity)도 기록할지. 자이로가 같이 켜져 배터리를 더 쓴다. 기존 기록(베스트 곡 포함)에도 없었다. */
+    /** 중력 벡터(Gravity.csv)도 기록할지. Sensor Logger 기록(베스트 곡 포함)에도 없었다. 켜면 음악 쪽이 수직 방향 계산에 쓴다. */
     const val RECORD_GRAVITY = false
 
     /** GPS 요청 간격(ms). Sensor Logger 기록은 약 1초였다. */

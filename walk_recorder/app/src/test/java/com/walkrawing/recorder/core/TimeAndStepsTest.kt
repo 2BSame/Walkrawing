@@ -33,6 +33,18 @@ class TimeAndStepsTest {
     }
 
     @Test
+    fun applyDoesNotDecideOffset() {
+        val c = SensorClock()
+        // 만보기 첫 값: 2시간 전 마지막 걸음 시각. 이것으로 보정값을 정하면 안 된다.
+        assertEquals(100_000_000_000L, c.apply(100_000_000_000L))
+        assertEquals(false, c.decided)
+        // 그다음 가속도 값으로 정한다(정상 기종이라 보정 없음)
+        assertEquals(7_300_000_000_000L, c.correct(7_300_000_000_000L, 7_300_500_000_000L))
+        assertEquals(0L, c.offsetNs)
+        assertEquals(7_301_000_000_000L, c.apply(7_301_000_000_000L))
+    }
+
+    @Test
     fun stepBaselineStartsAtZeroAndSurvivesReset() {
         val s = StepBaseline()
         assertEquals(0L, s.toSession(12_345))

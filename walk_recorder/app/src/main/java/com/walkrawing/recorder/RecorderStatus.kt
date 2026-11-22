@@ -16,6 +16,8 @@ object RecorderStatus {
         val accRateHz: Double = 0.0,
         val accMaxGapSec: Double = 0.0,
         val accGaps: Int = 0,
+        /** 가속도 말고 기록 중인 움직임 센서와 빈도. 예: "중력제외 60Hz  자이로 60Hz  방향 60Hz" */
+        val otherSensors: String = "",
         val locRows: Long = 0,
         val locAccuracyM: Float? = null,
         val locationProvider: String = "none",

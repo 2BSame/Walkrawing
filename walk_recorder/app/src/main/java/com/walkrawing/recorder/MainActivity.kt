@@ -169,6 +169,7 @@ class MainActivity : AppCompatActivity() {
         appendLine(String.format(Locale.ROOT, "  %d:%02d  (fgs %s)", sec / 60, sec % 60, s.fgsTypes))
         appendLine(String.format(Locale.ROOT, "가속도  %,d행  %.0fHz", s.accRows, s.accRateHz))
         appendLine(String.format(Locale.ROOT, "  최대 끊김 %.2f초, 1초 넘는 끊김 %d번", s.accMaxGapSec, s.accGaps))
+        if (s.otherSensors.isNotEmpty()) appendLine(s.otherSensors)
         val acc = s.locAccuracyM?.let { String.format(Locale.ROOT, "±%.0fm", it) } ?: "-"
         appendLine("GPS  ${s.locRows}점  $acc  (${s.locationProvider})")
         appendLine("폰 만보기  ${s.phoneSteps ?: "-"}걸음")

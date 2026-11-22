@@ -33,6 +33,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.walkrawing.recorder.core.CsvSink
+import com.walkrawing.recorder.core.Orientation
 import com.walkrawing.recorder.core.SensorClock
 import com.walkrawing.recorder.core.SensorLoggerFormat
 import com.walkrawing.recorder.core.SessionMetadata
@@ -281,25 +282,50 @@ class RecordingService : Service() {
         private val timeBase = TimeBase(SystemClock.elapsedRealtimeNanos(), startEpochMs)
         private val dir: File = store.create(startEpochMs, TimeZone.getDefault().toZoneId())
 
-        private val accSensor: Sensor? = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-        private val gravSensor: Sensor? =
-            if (RecorderConfig.RECORD_GRAVITY) sensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY) else null
-        private val stepSensor: Sensor? =
-            if (hasStepPermission()) sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) else null
+        private fun motionSensor(enabled: Boolean, vararg types: Int): Sensor? =
+            if (!enabled) null else types.asSequence().mapNotNull { sensorManager.getDefaultSensor(it) }.firstOrNull()
 
-        private val accSink = CsvSink(File(dir, SensorLoggerFormat.TOTAL_ACC), SensorLoggerFormat.XYZ_HEADER)
-        private val gravSink = CsvSink(File(dir, SensorLoggerFormat.GRAVITY), SensorLoggerFormat.XYZ_HEADER)
-        private val locSink = CsvSink(File(dir, SensorLoggerFormat.LOCATION), SensorLoggerFormat.LOCATION_HEADER)
-        private val pedSink = CsvSink(File(dir, SensorLoggerFormat.PEDOMETER), SensorLoggerFormat.PEDOMETER_HEADER)
+        private val accSensor: Sensor? = motionSensor(true, Sensor.TYPE_ACCELEROMETER)
+        private val linSensor: Sensor? = motionSensor(RecorderConfig.RECORD_LINEAR_ACC, Sensor.TYPE_LINEAR_ACCELERATION)
+        private val gyroSensor: Sensor? = motionSensor(RecorderConfig.RECORD_GYROSCOPE, Sensor.TYPE_GYROSCOPE)
+        // 회전 벡터(지자기 포함, yaw가 자북 기준)가 없으면 지자기 없는 게임용 회전 벡터를 쓴다.
+        private val rotSensor: Sensor? = motionSensor(RecorderConfig.RECORD_ORIENTATION,
+            Sensor.TYPE_ROTATION_VECTOR, Sensor.TYPE_GAME_ROTATION_VECTOR)
+        private val gravSensor: Sensor? = motionSensor(RecorderConfig.RECORD_GRAVITY, Sensor.TYPE_GRAVITY)
+        private val stepSensor: Sensor? = motionSensor(hasStepPermission(), Sensor.TYPE_STEP_COUNTER)
+
+        /** 센서 파일 하나와 그 끊김 통계. */
+        private inner class Stream(val label: String, val display: String, fileName: String, header: String,
+                                   gapWarnNs: Long) {
+            val sink = CsvSink(File(dir, fileName), header)
+            val stats = StreamStats(gapWarnNs)
+        }
+
+        private val acc = Stream("acc", "가속도", SensorLoggerFormat.TOTAL_ACC,
+            SensorLoggerFormat.XYZ_HEADER, RecorderConfig.ACC_GAP_WARN_NS)
+        private val linAcc = Stream("linear_acc", "중력제외", SensorLoggerFormat.ACCELEROMETER,
+            SensorLoggerFormat.XYZ_HEADER, RecorderConfig.ACC_GAP_WARN_NS)
+        private val gyro = Stream("gyroscope", "자이로", SensorLoggerFormat.GYROSCOPE,
+            SensorLoggerFormat.XYZ_HEADER, RecorderConfig.ACC_GAP_WARN_NS)
+        private val orient = Stream("orientation", "방향", SensorLoggerFormat.ORIENTATION,
+            SensorLoggerFormat.ORIENTATION_HEADER, RecorderConfig.ACC_GAP_WARN_NS)
+        private val grav = Stream("gravity", "중력", SensorLoggerFormat.GRAVITY,
+            SensorLoggerFormat.XYZ_HEADER, RecorderConfig.ACC_GAP_WARN_NS)
+        private val loc = Stream("location", "GPS", SensorLoggerFormat.LOCATION,
+            SensorLoggerFormat.LOCATION_HEADER, RecorderConfig.LOCATION_GAP_WARN_NS)
+        // 만보기는 걸을 때만 값이 오므로 끊김을 세지 않는다.
+        private val ped = Stream("pedometer", "만보기", SensorLoggerFormat.PEDOMETER,
+            SensorLoggerFormat.PEDOMETER_HEADER, Long.MAX_VALUE)
+        /** 가속도 말고 더 기록하는 움직임 센서(상태 표시·정지 요약용). */
+        private val extraMotion = listOf(linAcc to linSensor, gyro to gyroSensor, orient to rotSensor,
+            grav to gravSensor).filter { it.second != null }.map { it.first }
+
         private val eventSink = CsvSink(File(dir, SensorLoggerFormat.EVENTS), SensorLoggerFormat.EVENTS_HEADER)
-        private val sinks = listOf(accSink, gravSink, locSink, pedSink, eventSink)
+        private val sinks = listOf(acc, linAcc, gyro, orient, grav, loc, ped).map { it.sink } + eventSink
 
-        private val accClock = SensorClock()
-        private val gravClock = SensorClock()
-        private val stepClock = SensorClock()
-        private val accStats = StreamStats(RecorderConfig.ACC_GAP_WARN_NS)
-        private val gravStats = StreamStats(RecorderConfig.ACC_GAP_WARN_NS)
-        private val locStats = StreamStats(RecorderConfig.LOCATION_GAP_WARN_NS)
+        /** 센서 시계 보정. 한 폰의 센서는 같은 시계를 쓰므로 하나를 같이 쓴다. */
+        private val clock = SensorClock()
+        private var stepFirst = true
         private val steps = StepBaseline()
 
         private val wakeLock: PowerManager.WakeLock =
@@ -340,6 +366,9 @@ class RecordingService : Service() {
             wakeLock.acquire(RecorderConfig.MAX_RECORDING_MS + 60_000L)
             val sensors = buildList {
                 if (accSensor != null) add("TotalAcceleration")
+                if (linSensor != null) add("Accelerometer")
+                if (gyroSensor != null) add("Gyroscope")
+                if (rotSensor != null) add("Orientation")
                 if (gravSensor != null) add("Gravity")
                 if (hasLocationPermission()) add("Location")
                 if (stepSensor != null) add("Pedometer")
@@ -371,6 +400,18 @@ class RecordingService : Service() {
 
             registerSensor(accSensor, RecorderConfig.ACC_SAMPLING_US, "accelerometer",
                 getString(R.string.warn_no_accelerometer))
+            if (RecorderConfig.RECORD_LINEAR_ACC) {
+                registerSensor(linSensor, RecorderConfig.ACC_SAMPLING_US, "linear_acceleration",
+                    getString(R.string.warn_no_sensor, getString(R.string.sensor_linear_acc)))
+            }
+            if (RecorderConfig.RECORD_GYROSCOPE) {
+                registerSensor(gyroSensor, RecorderConfig.ACC_SAMPLING_US, "gyroscope",
+                    getString(R.string.warn_no_sensor, getString(R.string.sensor_gyroscope)))
+            }
+            if (RecorderConfig.RECORD_ORIENTATION) {
+                registerSensor(rotSensor, RecorderConfig.ACC_SAMPLING_US, "rotation_vector",
+                    getString(R.string.warn_no_sensor, getString(R.string.sensor_orientation)))
+            }
             if (RecorderConfig.RECORD_GRAVITY) {
                 registerSensor(gravSensor, RecorderConfig.ACC_SAMPLING_US, "gravity", null)
             }
@@ -402,7 +443,7 @@ class RecordingService : Service() {
                 return
             }
             val ok = sensorManager.registerListener(this, sensor, periodUs, RecorderConfig.SENSOR_BATCH_US, h)
-            event("sensor", "$label ok=$ok name=${sensor.name} fifo=${sensor.fifoMaxEventCount}")
+            event("sensor", "$label ok=$ok type=${sensor.stringType} name=${sensor.name} fifo=${sensor.fifoMaxEventCount}")
             if (!ok) missingWarning?.let { warn(it) }
         }
 
@@ -438,29 +479,45 @@ class RecordingService : Service() {
             guard {
                 val now = SystemClock.elapsedRealtimeNanos()
                 when (e.sensor.type) {
-                    Sensor.TYPE_ACCELEROMETER -> writeXyz(e, now, accClock, accStats, accSink, "acc")
-                    Sensor.TYPE_GRAVITY -> writeXyz(e, now, gravClock, gravStats, gravSink, "gravity")
+                    Sensor.TYPE_ACCELEROMETER -> writeXyz(acc, e, now)
+                    Sensor.TYPE_LINEAR_ACCELERATION -> writeXyz(linAcc, e, now)
+                    Sensor.TYPE_GYROSCOPE -> writeXyz(gyro, e, now)
+                    Sensor.TYPE_GRAVITY -> writeXyz(grav, e, now)
+                    Sensor.TYPE_ROTATION_VECTOR, Sensor.TYPE_GAME_ROTATION_VECTOR -> {
+                        val t = motionTime(orient, e.timestamp, now)
+                        orient.sink.write(SensorLoggerFormat.orientationRow(
+                            timeBase.epochNs(t), timeBase.sinceStartNs(t), Orientation.fromRotationVector(e.values)))
+                    }
                     Sensor.TYPE_STEP_COUNTER -> {
-                        val t = stepClock.correct(e.timestamp, now)
+                        // 첫 값의 시각은 "마지막 걸음을 걸은 시각"이라 몇 시간 전일 수도 있다.
+                        // 그래서 기준점(0걸음)은 받은 시각으로 쓰고, 시계 보정값은 만보기로 정하지 않는다.
+                        val t = if (stepFirst) now else clock.apply(e.timestamp)
+                        stepFirst = false
                         val n = steps.toSession(e.values[0].toLong())
                         phoneSteps = n
-                        pedSink.write(SensorLoggerFormat.pedometerRow(
+                        ped.stats.onEvent(t)
+                        ped.sink.write(SensorLoggerFormat.pedometerRow(
                             timeBase.epochNs(t), timeBase.sinceStartNs(t), n))
                     }
                 }
             }
         }
 
-        private fun writeXyz(e: SensorEvent, now: Long, clock: SensorClock, stats: StreamStats,
-                             sink: CsvSink, label: String) {
+        /** 움직임 센서 시각: 시계 보정(처음 들어온 값으로 한 번 정함)과 끊김 기록. */
+        private fun motionTime(s: Stream, eventNs: Long, now: Long): Long {
             val first = !clock.decided
-            val t = clock.correct(e.timestamp, now)
+            val t = clock.correct(eventNs, now)
             if (first && clock.offsetNs != 0L) {
-                event("clock_offset", "$label ${SensorLoggerFormat.seconds(clock.offsetNs)}")
+                event("clock_offset", "${s.label} ${SensorLoggerFormat.seconds(clock.offsetNs)}")
             }
-            val gap = stats.onEvent(t)
-            if (gap > 0) event("gap", "$label ${SensorLoggerFormat.seconds(gap)}", t)
-            sink.write(SensorLoggerFormat.xyzRow(timeBase.epochNs(t), timeBase.sinceStartNs(t),
+            val gap = s.stats.onEvent(t)
+            if (gap > 0) event("gap", "${s.label} ${SensorLoggerFormat.seconds(gap)}", t)
+            return t
+        }
+
+        private fun writeXyz(s: Stream, e: SensorEvent, now: Long) {
+            val t = motionTime(s, e.timestamp, now)
+            s.sink.write(SensorLoggerFormat.xyzRow(timeBase.epochNs(t), timeBase.sinceStartNs(t),
                 e.values[0], e.values[1], e.values[2]))
         }
 
@@ -472,10 +529,10 @@ class RecordingService : Service() {
             if (finished) return
             guard {
                 val t = l.elapsedRealtimeNanos
-                val gap = locStats.onEvent(t)
+                val gap = loc.stats.onEvent(t)
                 if (gap > 0) event("gap", "location ${SensorLoggerFormat.seconds(gap)}", t)
                 locAccuracy = if (l.hasAccuracy()) l.accuracy else null
-                locSink.write(SensorLoggerFormat.locationRow(
+                loc.sink.write(SensorLoggerFormat.locationRow(
                     epochNs = timeBase.epochNs(t),
                     sinceStartNs = timeBase.sinceStartNs(t),
                     bearingAccuracy = if (l.hasBearingAccuracy()) l.bearingAccuracyDegrees else null,
@@ -540,11 +597,14 @@ class RecordingService : Service() {
                 recording = true,
                 sessionName = dir.name,
                 elapsedSec = elapsedSec(),
-                accRows = accStats.rows,
-                accRateHz = accStats.recentRateHz,
-                accMaxGapSec = accStats.maxGapNs / 1e9,
-                accGaps = accStats.gapsOverWarn,
-                locRows = locStats.rows,
+                accRows = acc.stats.rows,
+                accRateHz = acc.stats.recentRateHz,
+                accMaxGapSec = acc.stats.maxGapNs / 1e9,
+                accGaps = acc.stats.gapsOverWarn,
+                otherSensors = extraMotion.joinToString("  ") {
+                    String.format(Locale.ROOT, "%s %.0fHz", it.display, it.stats.recentRateHz)
+                },
+                locRows = loc.stats.rows,
                 locAccuracyM = locAccuracy,
                 locationProvider = locationProvider,
                 phoneSteps = phoneSteps,
@@ -558,10 +618,10 @@ class RecordingService : Service() {
         private fun updateNotification() {
             val sec = elapsedSec().toLong()
             val parts = mutableListOf(String.format(Locale.ROOT, "%d:%02d", sec / 60, sec % 60))
-            parts += String.format(Locale.ROOT, "%.0fHz", accStats.recentRateHz)
+            parts += String.format(Locale.ROOT, "%.0fHz", acc.stats.recentRateHz)
             phoneSteps?.let { parts += getString(R.string.notif_steps, it) }
             parts += locAccuracy?.let { String.format(Locale.ROOT, "GPS ±%.0fm", it) } ?: "GPS -"
-            if (accStats.gapsOverWarn > 0) parts += getString(R.string.notif_gaps, accStats.gapsOverWarn)
+            if (acc.stats.gapsOverWarn > 0) parts += getString(R.string.notif_gaps, acc.stats.gapsOverWarn)
             val n = buildNotification(getString(R.string.notif_recording), parts.joinToString(" · "))
             lastNotification = n
             (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIFICATION_ID, n)
@@ -613,18 +673,26 @@ class RecordingService : Service() {
             if (locationProvider != "none") runCatching { locationManager.removeUpdates(this) }
             runCatching { unregisterReceiver(screenReceiver) }
 
-            event("stop", listOf(
+            val summary = mutableListOf(
                 "reason=$reason",
                 String.format(Locale.ROOT, "duration_s=%.1f", elapsedSec()),
-                "acc_rows=${accStats.rows}",
-                String.format(Locale.ROOT, "acc_mean_hz=%.1f", accStats.meanRateHz()),
-                String.format(Locale.ROOT, "acc_max_gap_s=%.3f", accStats.maxGapNs / 1e9),
-                "acc_gaps_over_1s=${accStats.gapsOverWarn}",
-                "loc_rows=${locStats.rows}",
-                "loc_gaps_over_10s=${locStats.gapsOverWarn}",
+                "acc_rows=${acc.stats.rows}",
+                String.format(Locale.ROOT, "acc_mean_hz=%.1f", acc.stats.meanRateHz()),
+                String.format(Locale.ROOT, "acc_max_gap_s=%.3f", acc.stats.maxGapNs / 1e9),
+                "acc_gaps_over_1s=${acc.stats.gapsOverWarn}",
+            )
+            for (s in extraMotion) {
+                summary += "${s.label}_rows=${s.stats.rows}"
+                summary += String.format(Locale.ROOT, "%s_mean_hz=%.1f", s.label, s.stats.meanRateHz())
+                summary += "${s.label}_gaps_over_1s=${s.stats.gapsOverWarn}"
+            }
+            summary += listOf(
+                "loc_rows=${loc.stats.rows}",
+                "loc_gaps_over_10s=${loc.stats.gapsOverWarn}",
                 "phone_steps=${phoneSteps ?: "none"}",
                 "marks=$marks",
-            ).joinToString(" "))
+            )
+            event("stop", summary.joinToString(" "))
             sinks.forEach { runCatching { it.close() } }
             runCatching {
                 store.writeMetadata(dir, metadata.copy(
@@ -636,7 +704,7 @@ class RecordingService : Service() {
             if (wakeLock.isHeld) wakeLock.release()
             RecorderStatus.current = RecorderStatus.Snapshot()
             RecorderStatus.lastResult = getString(R.string.last_result, dir.name, reason,
-                accStats.rows, accStats.gapsOverWarn)
+                acc.stats.rows, acc.stats.gapsOverWarn)
         }
     }
 }

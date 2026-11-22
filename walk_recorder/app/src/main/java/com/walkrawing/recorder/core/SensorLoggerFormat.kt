@@ -14,6 +14,15 @@ package com.walkrawing.recorder.core
 object SensorLoggerFormat {
     /** 중력 포함 가속도(TYPE_ACCELEROMETER). 음악 쪽이 가장 먼저 찾는 파일이다. */
     const val TOTAL_ACC = "TotalAcceleration.csv"
+    /**
+     * 중력을 뺀 가속도(TYPE_LINEAR_ACCELERATION). Sensor Logger의 Accelerometer.csv와 같은 뜻이다.
+     * 음악 쪽은 TotalAcceleration.csv가 있으면 이 파일을 쓰지 않는다.
+     */
+    const val ACCELEROMETER = "Accelerometer.csv"
+    /** 자이로(TYPE_GYROSCOPE, rad/s). */
+    const val GYROSCOPE = "Gyroscope.csv"
+    /** 방향(회전 벡터 -> 사원수, roll·pitch·yaw 라디안). 값은 Orientation.fromRotationVector를 본다. */
+    const val ORIENTATION = "Orientation.csv"
     /** 중력 벡터(TYPE_GRAVITY). 기본으로는 기록하지 않는다(RecorderConfig.RECORD_GRAVITY). */
     const val GRAVITY = "Gravity.csv"
     const val LOCATION = "Location.csv"
@@ -28,6 +37,7 @@ object SensorLoggerFormat {
     const val LOCATION_HEADER =
         "time,seconds_elapsed,bearingAccuracy,speedAccuracy,verticalAccuracy," +
             "horizontalAccuracy,speed,bearing,altitude,longitude,latitude"
+    const val ORIENTATION_HEADER = "time,seconds_elapsed,qz,qy,qx,qw,roll,pitch,yaw"
     const val PEDOMETER_HEADER = "time,seconds_elapsed,steps"
     const val EVENTS_HEADER = "time,seconds_elapsed,event,detail"
 
@@ -60,6 +70,14 @@ object SensorLoggerFormat {
         }
         return sb.append(',').append(longitude).append(',').append(latitude).toString()
     }
+
+    /** 방향 한 줄. 열 순서 qz,qy,qx,qw,roll,pitch,yaw 는 Sensor Logger와 같다. */
+    fun orientationRow(epochNs: Long, sinceStartNs: Long, o: Orientation): String =
+        StringBuilder(160)
+            .append(epochNs).append(',').append(seconds(sinceStartNs))
+            .append(',').append(o.qz).append(',').append(o.qy).append(',').append(o.qx).append(',').append(o.qw)
+            .append(',').append(o.roll).append(',').append(o.pitch).append(',').append(o.yaw)
+            .toString()
 
     fun pedometerRow(epochNs: Long, sinceStartNs: Long, steps: Long): String =
         "$epochNs,${seconds(sinceStartNs)},$steps"
