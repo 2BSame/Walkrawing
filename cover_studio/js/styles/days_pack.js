@@ -1,28 +1,31 @@
-/* 주간·월간 스타일 days_pack: 걸은 길 채우기 — 칸을 나누지 않고, 날마다 걸은 길 모양을 그림 자리의 빈 곳에 끼워 채운다.
+/* 주간·월간 스타일 days_pack: 걸은 길 채우기 — 칸을 나누지 않고, 걸은 길 모양들을 그림 자리의 빈 곳에 끼워 채운다.
  *
- *  1. 많이 걸은 날일수록 크게 잡고 큰 길부터 놓는다. 첫 길은 가운데에 둔다.
- *  2. 다음 길은 돌려 가며, 이미 놓인 길과 겹치지 않는 자리 중 둘레에 가장 꼭 맞는 곳에 끼운다.
+ *  0. 기록 하나 = 조각 하나(색은 그 기록의 날 색). 같은 날 기록이라도 몇 km 떨어져 있으면
+ *     한 지도에 합칠 때 기록마다 점처럼 작아지므로 나눠서 놓는다.
+ *  1. 많이 걸은 기록일수록 크게 잡고 큰 조각부터 놓는다. 첫 조각은 가운데에 둔다.
+ *  2. 다음 조각은 돌려 가며, 이미 놓인 조각과 겹치지 않는 자리 중 둘레에 가장 꼭 맞는 곳에 끼운다.
  *     들어갈 자리가 없으면 조금씩 줄여 가며 다시 찾는다.
- *  3. 다 놓은 뒤 남은 빈 곳만큼 길마다 더 키우고, 전체를 그림 자리(frame)에 꽉 맞춘다.
+ *  3. 다 놓은 뒤 남은 빈 곳만큼 조각마다 더 키우고, 전체를 그림 자리(frame)에 꽉 맞춘다.
  *  걷지 않은 날은 그리지 않고, 날짜 글씨나 칸 선도 없다. 색은 날짜 순서(또는 걸음 수)를 따른다.
  *
  * 겹침은 그림 자리를 긴 쪽 GRID칸으로 나눈 격자에서 잰다. 길이 지나는 칸 둘레(선 굵기 + 틈)를 '차지한 칸'으로 친다.
- * 배치는 같은 기간·같은 자리면 한 번만 계산해 두고 미리보기와 저장에 같이 쓴다.
+ * 배치는 같은 기간·같은 자리면 한 번만 계산해 두고 미리보기와 저장에 같이 쓴다(가짜 한 달 34조각 ≈ 0.1초).
  */
 (function (WC) {
   'use strict';
 
   const GRID = 120;                                           // 그림 자리 긴 쪽 칸 수
   const ANGLES = 12;                                          // 돌려 볼 각도 수(30°씩)
+  const FILL = 2.2;                                           // 조각들 겉상자 넓이 합 = 그림 자리 × FILL(선이라 서로 맞물리므로 1보다 크게)
   const SHRINK = [1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.42, 0.35, 0.28, 0.2];
-  const GROW = 1.05, GROW_MAX = 1.8;                          // 빈 곳 채우기: 한 번에 5%씩, 처음 크기의 1.8배까지
+  const GROW = 1.05, GROW_MAX = 3;                            // 빈 곳 채우기: 한 번에 5%씩, 처음 크기의 3배까지
   const SHIFTS = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1], [2, 0], [-2, 0], [0, 2], [0, -2]];
   const STEP = 0.004;                                         // 겹침 재기용 점 간격(반지름 1 기준)
   const cache = new Map();
 
-  // 하루의 길들을 반지름 1 원 안으로 옮긴다(화면 방향: 아래가 +y). dense = 선을 따라 촘촘히 찍은 점 [x, y, x, y, …]
-  function shapeOf(slot) {
-    const ps = WC.days.paths(slot).filter(([xs]) => xs.length >= 2);
+  // 기록 하나의 길을 반지름 1 원 안으로 옮긴다(화면 방향: 아래가 +y). dense = 선을 따라 촘촘히 찍은 점 [x, y, x, y, …]
+  function shapeOf(d) {
+    const ps = [[d.path.x, d.path.y]].filter(([xs]) => xs && xs.length >= 2);
     if (!ps.length) return null;
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     for (const [xs, ys] of ps) xs.forEach((x, k) => { const y = ys[k]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; });
@@ -125,17 +128,16 @@
   function layout(P, frame, lwMul) {
     const [ax0, ay0, ax1, ay1] = frame, aw = ax1 - ax0, ah = ay1 - ay0;
     const items = [];
-    P.slots.forEach((slot, i) => {
-      if (!slot.records.length) return;
-      const sh = shapeOf(slot);
-      if (sh) items.push({ i, sh, steps: slot.stats.steps || 0 });
-    });
+    P.slots.forEach((slot, i) => slot.records.forEach((d) => {   // i = 그 날(색), 조각은 기록마다
+      const sh = shapeOf(d);
+      if (sh) items.push({ i, sh, steps: (d.stats && d.stats.steps) || 0 });
+    }));
     if (!items.length) return { items, lw: 3 };
 
-    // 크기: 걸음 수의 제곱근에 비례(가장 작아도 가장 큰 날의 0.45), 모양들 넓이 합이 그림 자리의 1.1배쯤 되게
+    // 크기: 걸음 수의 제곱근에 비례(가장 작아도 가장 큰 기록의 0.45), 조각들 겉상자 넓이 합이 그림 자리의 FILL배쯤 되게
     const maxSteps = Math.max(1, ...items.map((it) => it.steps));
     for (const it of items) it.w = Math.max(0.45, Math.sqrt(it.steps / maxSteps));
-    const k = Math.sqrt(1.1 * aw * ah / items.reduce((n, it) => n + it.w * it.w * it.sh.foot, 0));
+    const k = Math.sqrt(FILL * aw * ah / items.reduce((n, it) => n + it.w * it.w * it.sh.foot, 0));
     for (const it of items) it.target = Math.min(k * it.w, 0.5 * Math.max(aw, ah));
     const meanS = items.reduce((n, it) => n + it.target, 0) / items.length;
     const lw = WC.clamp(meanS * 0.03, 2.2, 8) * lwMul;
