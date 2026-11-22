@@ -101,5 +101,31 @@
     return out;
   }
 
-  WC.format = { dateParts, startHour, distance, duration, num, TOKENS, fill, currentSong, STATS, statItems };
+  // 주간·월간 표지의 기록 칸. 값 함수는 period(js/core/period.js의 build 결과)를 받는다.
+  function longDuration(s) {
+    if (!Number.isFinite(s)) return '';
+    const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60);
+    return h ? `${h}시간 ${m}분` : `${m}분`;
+  }
+  const PERIOD_STATS = {
+    range: ['기간', (P) => P.rangeText],
+    days: ['걸은 날', (P) => `${P.totals.walkedDays}일 / ${P.totals.totalDays}일`],
+    steps: ['총 걸음', (P) => num(P.totals.steps)],
+    distance: ['총 거리', (P) => distance(P.totals.distance)],
+    duration: ['총 시간', (P) => longDuration(P.totals.duration)],
+    avg: ['하루 평균', (P) => (P.totals.walkedDays ? `${num(P.totals.avgSteps)}걸음` : '')],
+    best: ['가장 많이 걸은 날', (P) => (P.totals.best ? `${WC.period.md(P.totals.best.key)} · ${num(P.totals.best.stats.steps)}` : '')],
+  };
+  function periodItems(P, keys) {
+    const out = [];
+    if (!P) return out;
+    for (const k of Object.keys(PERIOD_STATS)) {
+      if (!keys.includes(k)) continue;
+      const v = PERIOD_STATS[k][1](P);
+      if (v) out.push([PERIOD_STATS[k][0], v]);
+    }
+    return out;
+  }
+
+  WC.format = { dateParts, startHour, distance, duration, longDuration, num, TOKENS, fill, currentSong, STATS, statItems, PERIOD_STATS, periodItems };
 })(window.WC = window.WC || {});

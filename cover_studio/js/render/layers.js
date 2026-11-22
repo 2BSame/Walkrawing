@@ -77,6 +77,15 @@
     ctx.restore();
   }
 
+  // ---------------------------------------------------------------- 주간·월간 그림
+  function renderDays(ctx, L, env) {
+    const st = WC.dayStyles[L.style];
+    if (!st || !env.period) return;
+    ctx.save();
+    st.draw(ctx, env.period, Object.assign(WC.defaultDayParams(L.style), L.params), env);
+    ctx.restore();
+  }
+
   // ---------------------------------------------------------------- 글자(제목)
   // 정렬점(가로): 왼쪽 정렬 = 왼쪽 끝, 가운데 = 가운데, 오른쪽 = 오른쪽 끝. 세로는 글자 덩어리의 가운데.
   function fontCss(L) {
@@ -123,7 +132,9 @@
   // L: { keys: ['date', 'distance', ...], width, align, cols, labelSize, valueSize, color }
   // 칸마다 위에 작은 이름(거리), 아래에 큰 값(1.13 km). 칸 사이에 가는 세로줄.
   function renderStats(ctx, L, env) {
-    const items = WC.format.statItems(env.data, env.doc && env.doc.meta, L.keys || []);
+    const items = env.period
+      ? WC.format.periodItems(env.period, L.keys || [])
+      : WC.format.statItems(env.data, env.doc && env.doc.meta, L.keys || []);
     if (!items.length) return;
     // 줄마다 칸 수를 고르게: 5개 → 3+2, 6개 → 3+3, 7개 → 4+3
     const n = items.length;
@@ -166,6 +177,7 @@
   WC.layerRender = {
     background: renderBackground,
     viz: renderViz,
+    days: renderDays,
     text: renderText,
     stats: renderStats,
   };

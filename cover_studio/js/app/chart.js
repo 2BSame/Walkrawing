@@ -118,5 +118,83 @@
     new ResizeObserver(() => draw(null)).observe(wrap);
   }
 
-  WC.chart = { cadenceChart };
+  // 주간·월간: 날마다 걸음 수 막대. 마우스를 올리면 그날 값, 누르면 onPick(그날).
+  function daysChart(box, P, onPick) {
+    box.textContent = '';
+    if (!P) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'chart';
+    const cv = document.createElement('canvas');
+    cv.setAttribute('role', 'img');
+    const tip = document.createElement('div');
+    tip.className = 'chart-tip';
+    tip.hidden = true;
+    wrap.append(cv, tip);
+    box.append(wrap);
+    const vals = P.slots.map((s) => s.stats.steps);
+    const raw = Math.max(1, ...vals);
+    const unit = raw > 5000 ? 2000 : raw > 2000 ? 1000 : raw > 800 ? 500 : 200;
+    const hi = Math.ceil(raw / unit) * unit;
+    cv.setAttribute('aria-label', `날마다 걸음 수. ${P.rangeText}, 걸은 날 ${P.totals.walkedDays}일, 가장 많이 걸은 날 ${P.totals.best ? WC.period.md(P.totals.best.key) : '없음'}`);
+    const pad = { l: 40, r: 6, t: 8, b: 20 };
+    let W = 0, H = 130, hover = -1;
+    const bw = () => (W - pad.l - pad.r) / vals.length;
+    const Y = (v) => pad.t + (H - pad.t - pad.b) * (1 - v / hi);
+
+    function draw() {
+      W = wrap.clientWidth;
+      const dpr = window.devicePixelRatio || 1;
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+      cv.style.width = W + 'px'; cv.style.height = H + 'px';
+      const ctx = cv.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+      ctx.font = '11px "Noto Sans KR", "Malgun Gothic", sans-serif';
+      ctx.strokeStyle = GRID; ctx.lineWidth = 1; ctx.fillStyle = MUTED; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      for (const v of [0, hi / 2, hi]) {
+        const y = Math.round(Y(v)) + 0.5;
+        ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
+        ctx.fillText(v >= 1000 ? `${+(v / 1000).toFixed(1)}천` : String(v), pad.l - 5, y);
+      }
+      const w = bw(), gap = Math.min(2, w * 0.25);
+      vals.forEach((v, i) => {
+        if (!v) return;
+        const x = pad.l + i * w + gap / 2, y = Y(v), h = Y(0) - y, bwid = Math.max(1, w - gap);
+        const rr = Math.min(4, bwid / 2, h);
+        ctx.fillStyle = i === hover ? '#f08350' : INK;
+        ctx.beginPath();
+        ctx.moveTo(x, Y(0)); ctx.lineTo(x, y + rr); ctx.quadraticCurveTo(x, y, x + rr, y);
+        ctx.lineTo(x + bwid - rr, y); ctx.quadraticCurveTo(x + bwid, y, x + bwid, y + rr); ctx.lineTo(x + bwid, Y(0));
+        ctx.closePath(); ctx.fill();
+      });
+      ctx.fillStyle = MUTED; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+      P.slots.forEach((s, i) => {
+        const show = P.kind === 'week' || s.day === 1 || s.day % 5 === 0;
+        if (show) ctx.fillText(P.kind === 'week' ? s.wd : String(s.day), pad.l + (i + 0.5) * w, H - 5);
+      });
+    }
+
+    function onMove(e) {
+      const r = cv.getBoundingClientRect();
+      const i = Math.floor((e.clientX - r.left - pad.l) / bw());
+      if (i < 0 || i >= vals.length) { hover = -1; tip.hidden = true; draw(); return; }
+      hover = i;
+      draw();
+      const s = P.slots[i];
+      tip.textContent = `${WC.period.md(s.key)} (${s.wd}) · ` + (s.records.length
+        ? `${WC.format.num(s.stats.steps)}걸음 · ${WC.format.distance(s.stats.distance)}${s.records.length > 1 ? ` · 기록 ${s.records.length}개` : ''}`
+        : '걷지 않음');
+      tip.hidden = false;
+      const x = pad.l + (i + 0.5) * bw();
+      tip.style.left = Math.min(Math.max(0, x - tip.offsetWidth / 2), W - tip.offsetWidth) + 'px';
+    }
+    cv.addEventListener('pointermove', onMove);
+    cv.addEventListener('pointerleave', () => { hover = -1; tip.hidden = true; draw(); });
+    cv.addEventListener('click', (e) => { onMove(e); if (hover >= 0 && P.slots[hover].records.length && onPick) onPick(P.slots[hover]); });
+    cv.style.cursor = 'pointer';
+    draw();
+    new ResizeObserver(draw).observe(wrap);
+  }
+
+  WC.chart = { cadenceChart, daysChart };
 })(window.WC = window.WC || {});

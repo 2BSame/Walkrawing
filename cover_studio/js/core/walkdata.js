@@ -26,29 +26,34 @@
     }
   }
 
-  // 파일 여러 개 → 종류별로 모으기. CSV는 필요할 때만 읽는다.
+  // 파일 여러 개 → 기록별로 묶기. CSV는 필요할 때만 읽는다.
+  //  - zip 하나 = 기록 하나(zip 안에 폴더가 여럿이면 폴더마다 기록 하나)
+  //  - CSV는 들어 있는 폴더마다 기록 하나(walk_recorder 앱의 walk_… 폴더 여러 개를 한 번에 넣어도 된다)
+  // 반환: { groups: [{ label, csv: Map(이름 → {name, text()}) }], summaries, projects, images, skipped }
   async function collect(files) {
-    const out = { csv: new Map(), label: null, summaries: [], projects: [], images: [], skipped: [] };
+    const out = { groups: [], summaries: [], projects: [], images: [], skipped: [] };
+    const byDir = new Map();
+    const dirOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
     for (const f of files) {
       const name = f.name.toLowerCase();
       try {
         if (name.endsWith('.zip')) {
           const entries = await WC.readZip(f);
+          const sub = new Map();
           for (const e of entries) {
             if (!e.name.toLowerCase().endsWith('.csv')) continue;
-            out.csv.set(stem(e.name).toLowerCase(), {
+            const dir = dirOf(e.name);
+            if (!sub.has(dir)) sub.set(dir, new Map());
+            sub.get(dir).set(stem(e.name).toLowerCase(), {
               name: e.name,
               text: async () => new TextDecoder('utf-8').decode(await e.read()),
             });
           }
-          out.label = out.label || stem(f.name);
+          for (const [dir, csv] of sub) out.groups.push({ label: dir ? dir.split('/').pop() : stem(f.name), csv });
         } else if (name.endsWith('.csv')) {
-          out.csv.set(stem(f.name).toLowerCase(), { name: f.name, text: () => f.text() });
-          const rel = relPath(f);
-          if (!out.label && rel.includes('/')) {
-            const parts = rel.split('/');
-            out.label = parts[parts.length - 2];
-          }
+          const dir = dirOf(relPath(f));
+          if (!byDir.has(dir)) byDir.set(dir, { label: dir ? dir.split('/').pop() : stem(f.name), csv: new Map() });
+          byDir.get(dir).csv.set(stem(f.name).toLowerCase(), { name: f.name, text: () => f.text() });
         } else if (name.endsWith('.json')) {
           const obj = parseJsonLoose(await f.text());
           if (obj && obj.format === 'walkrawing-cover') out.projects.push(obj);
@@ -63,6 +68,9 @@
         out.skipped.push(`${f.name} (${err.message})`);
       }
     }
+    for (const g of byDir.values()) out.groups.push(g);
+    // 가속도 CSV가 없는 묶음(결과 폴더 등)은 기록이 아니다
+    out.groups = out.groups.filter((g) => findCsv(g, 'acc'));
     return out;
   }
 

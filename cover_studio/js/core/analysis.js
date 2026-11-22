@@ -536,8 +536,10 @@
       },
       song: null,
     };
-    // 곡 정보를 붙일 때 GPS 좌표를 같은 평면 좌표로 바꾸기 위해 쓴다. 프로젝트 파일에는 저장하지 않는다.
-    Object.defineProperty(data, 'geo', { value: gps ? { lat0: gps.lat0, lon0: gps.lon0 } : null, enumerable: false, writable: true });
+    // 경로 좌표(m)의 기준점. 여러 날의 길을 한 지도에 겹치거나 곡 정보의 모퉁이를 옮길 때 쓴다.
+    // 이 브라우저 안(IndexedDB)에만 저장되고, 앨범표지 그림에는 좌표가 들어가지 않는다.
+    data.geo = gps ? { lat0: round(gps.lat0, 5), lon0: round(gps.lon0, 5) } : null;
+    data.id = `${rec.label}@${data.startEpoch != null ? Math.round(data.startEpoch) : 'x'}`;
     return data;
   }
 
@@ -575,12 +577,15 @@
   }
 
   // ---------------------------------------------------------------- 예시 데이터 (기록 없이 시험)
-  function makeSynthetic() {
-    const r = D.rng(20261121);
-    const fs = 50, dur = 330;
+  // opts: { seed, origin(epoch 초), label, plan: [[시작, 끝, 케이던스, 세기, 속도], ...], heading(도), turnsAt: {초: 각도} }
+  function makeSynthetic(opts) {
+    opts = opts || {};
+    const r = D.rng(opts.seed || 20261121);
+    const fs = 50;
     // [시작, 끝, 케이던스, 세기, 속도(m/s)]
-    const plan = [[0, 80, 108, 1.0, 1.2], [80, 150, 122, 1.25, 1.45], [150, 175, 0, 0, 0],
+    const plan = opts.plan || [[0, 80, 108, 1.0, 1.2], [80, 150, 122, 1.25, 1.45], [150, 175, 0, 0, 0],
       [175, 245, 162, 2.4, 2.6], [245, 330, 102, 0.9, 1.1]];
+    const dur = plan[plan.length - 1][1];
     const at = (t) => plan.find((p) => t >= p[0] && t < p[1]) || plan[plan.length - 1];
     const n = dur * fs;
     const acc = { t: new Float64Array(n), x: new Float64Array(n), y: new Float64Array(n), z: new Float64Array(n) };
@@ -603,9 +608,9 @@
     }
     // GPS: 1초마다. 모퉁이 몇 번, 공원 한 바퀴처럼 휘는 길
     const lat0 = 37.5665, lon0 = 126.978;
-    const turnsAt = { 80: 78, 120: -35, 175: 95, 210: 30, 245: -110, 290: 50 };
+    const turnsAt = opts.turnsAt || { 80: 78, 120: -35, 175: 95, 210: 30, 245: -110, 290: 50 };
     const loc = { t: [], lat: [], lon: [], acc: [], speed: [], alt: [] };
-    let h = rad(20), px = 0, py = 0;
+    let h = rad(opts.heading == null ? 20 : opts.heading), px = 0, py = 0;
     for (let s = 0; s <= dur; s++) {
       const p = at(s);
       if (turnsAt[s]) h += rad(turnsAt[s]);
@@ -618,12 +623,47 @@
     }
     const F = (a) => Float64Array.from(a);
     return {
-      label: '예시_데이터', origin: Date.UTC(2026, 10, 21, 0, 30, 0) / 1000, timezone: 'Asia/Seoul', device: '예시',
-      files: {}, acc,
+      label: opts.label || '예시_데이터', origin: opts.origin || Date.UTC(2026, 10, 21, 0, 30, 0) / 1000,
+      timezone: 'Asia/Seoul', device: '예시', files: {}, acc,
       loc: { t: F(loc.t), lat: F(loc.lat), lon: F(loc.lon), acc: F(loc.acc), speed: F(loc.speed), alt: F(loc.alt) },
       ped: { t: F(pedT), steps: F(pedS) },
     };
   }
 
-  WC.analysis = { CONFIG, analyze, attachSummary, makeSynthetic, detectSteps, cleanGps };
+  // 한 달치 예시 기록(2026년 10월). 집 근처에서 출발하는 4~12분 산책, 가끔 뛰기·멈춤, 하루 두 번 걷는 날도 있다.
+  function makeExampleMonth() {
+    const r = D.rng(202610);
+    const recs = [];
+    for (let day = 1; day <= 31; day++) {
+      if (r() > 0.6) continue;
+      const walks = r() < 0.2 ? 2 : 1;
+      for (let w = 0; w < walks; w++) {
+        const hour = w === 0 ? 7 + Math.floor(r() * 5) : 17 + Math.floor(r() * 4);
+        const minute = Math.floor(r() * 60);
+        const plan = [];
+        let t = 0;
+        const total = 240 + Math.floor(r() * 480);
+        while (t < total) {
+          const len = 40 + Math.floor(r() * 90);
+          const kind = r();
+          const end = Math.min(total, t + len);
+          if (kind < 0.12 && t > 0) plan.push([t, end, 0, 0, 0]);
+          else if (kind < 0.3) plan.push([t, end, 155 + r() * 15, 2.2, 2.5]);
+          else { const c = 98 + r() * 28; plan.push([t, end, c, 0.8 + (c - 98) / 60, 1.0 + (c - 98) / 50]); }
+          t = end;
+        }
+        if (plan[plan.length - 1][2] === 0) plan[plan.length - 1] = [plan[plan.length - 1][0], total, 110, 1, 1.2];
+        const turnsAt = {};
+        for (let k = 0; k < 4; k++) turnsAt[30 + Math.floor(r() * (total - 40))] = Math.round((r() - 0.5) * 200);
+        recs.push(makeSynthetic({
+          seed: day * 100 + w + 7, plan, turnsAt, heading: Math.floor(r() * 360),
+          origin: Date.UTC(2026, 9, day, hour - 9, minute, 0) / 1000,
+          label: `예시_10-${String(day).padStart(2, '0')}_${String(hour).padStart(2, '0')}${String(minute).padStart(2, '0')}`,
+        }));
+      }
+    }
+    return recs;
+  }
+
+  WC.analysis = { CONFIG, analyze, attachSummary, makeSynthetic, makeExampleMonth, detectSteps, cleanGps };
 })(window.WC = window.WC || {});

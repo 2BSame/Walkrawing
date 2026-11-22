@@ -22,7 +22,7 @@
         폴더 열기
         <input type="file" id="fileDir" webkitdirectory hidden>
       </label>
-      <button class="btn" id="btnSample" type="button">예시 데이터</button>
+      <button class="btn" id="btnSample" type="button" title="가짜 걸음 기록 한 달치(2026년 10월)를 넣어 봅니다">예시 한 달</button>
       <button class="btn primary" id="btnExport" type="button">앨범표지 저장</button>
     </div>
   </header>
@@ -30,12 +30,21 @@
   <main class="workspace">
     <aside class="panel left" aria-label="걸음 기록">
       <section class="card">
-        <h2>걸음 기록</h2>
+        <h2 id="summaryTitle">걸음 기록</h2>
         <div id="recordInfo"></div>
       </section>
       <section class="card">
-        <h2>분당 걸음 <span class="muted small">· 회색 띠는 멈춘 때</span></h2>
+        <h2><span id="chartTitle">분당 걸음</span> <span class="muted small" id="chartHint"></span></h2>
         <div id="chartBox"></div>
+      </section>
+      <section class="card">
+        <h2>불러온 기록 <span class="muted small" id="listCount"></span></h2>
+        <ul id="recordList" class="rec-list"></ul>
+        <div class="list-ops">
+          <button class="btn small" type="button" id="btnClearExamples" hidden>예시 기록 지우기</button>
+          <button class="btn small" type="button" id="btnClearAll" hidden>모두 지우기</button>
+        </div>
+        <p class="muted small">기록은 이 브라우저 안에만 모아 둡니다. 지워도 원래 파일은 그대로입니다.</p>
       </section>
     </aside>
 
@@ -44,11 +53,11 @@
         <canvas id="view" aria-label="앨범표지 미리보기"></canvas>
         <div class="empty">
           <h1>걸음으로 그리는 앨범표지</h1>
-          <p>Sensor Logger zip, 압축 푼 기록 폴더, 또는 walk_recorder 앱 기록 폴더를 여기로 끌어다 놓으세요.</p>
+          <p>Sensor Logger zip, 압축 푼 기록 폴더, 또는 walk_recorder 앱 기록 폴더를 여기로 끌어다 놓으세요. 여러 날의 기록을 한 번에 넣으면 주간·월간 표지도 만들 수 있습니다.</p>
           <p class="muted">music/output/&lt;기록&gt;/summary.json 도 함께 넣으면 곡의 조·BPM과 곡 구간 색을 씁니다.</p>
           <div class="empty-actions">
             <label class="btn primary">걸음 기록 열기<input type="file" id="fileWalk2" multiple accept=".zip,.csv,.json" hidden></label>
-            <button class="btn" type="button" id="btnSample2">예시 데이터로 해 보기</button>
+            <button class="btn" type="button" id="btnSample2">예시 한 달로 해 보기</button>
           </div>
         </div>
         <div class="drop-hint">여기에 놓기</div>
@@ -57,6 +66,12 @@
     </section>
 
     <aside class="panel right" aria-label="고르기">
+      <section class="card">
+        <h2><b>0</b> 기간</h2>
+        <div id="modeSeg" class="seg" role="group" aria-label="기간"></div>
+        <select id="pickSelect" aria-label="어느 날·주·달"></select>
+        <p id="pickHint" class="muted small"></p>
+      </section>
       <section class="card">
         <h2><b>1</b> 디자인</h2>
         <div id="designGrid" class="design-grid"></div>
@@ -114,6 +129,8 @@
   <script src="js/core/analysis.js"></script>
   <script src="js/core/format.js"></script>
   <script src="js/core/palettes.js"></script>
+  <script src="js/core/period.js"></script>
+  <script src="js/core/storage.js"></script>
   <!-- 2) 시각화 스타일 (하나에 파일 하나) -->
   <script src="js/styles/common.js"></script>
   <script src="js/styles/route.js"></script>
@@ -121,6 +138,13 @@
   <script src="js/styles/ridge.js"></script>
   <script src="js/styles/flow.js"></script>
   <script src="js/styles/stripes.js"></script>
+  <!-- 주간·월간 그림 스타일 -->
+  <script src="js/styles/days_common.js"></script>
+  <script src="js/styles/days_route.js"></script>
+  <script src="js/styles/days_record.js"></script>
+  <script src="js/styles/days_ridge.js"></script>
+  <script src="js/styles/days_flow.js"></script>
+  <script src="js/styles/days_stripes.js"></script>
   <!-- 3) 그리기: 레이어, 마감 효과, 합치기 -->
   <script src="js/render/layers.js"></script>
   <script src="js/render/effects.js"></script>

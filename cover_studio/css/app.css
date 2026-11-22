@@ -111,7 +111,35 @@ h2 b {
 .statusbar { padding: 6px 12px; border-top: 1px solid var(--line); background: var(--panel); font-size: 12px; min-height: 30px; }
 #status { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+/* 불러온 기록 목록 */
+.rec-list { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; display: grid; gap: 2px; }
+.rec {
+  display: grid; grid-template-columns: 1fr auto 24px; align-items: center; gap: 6px;
+  padding: 5px 6px; border-radius: 6px; cursor: pointer; font-size: 12.5px; border: 1px solid transparent;
+}
+.rec:hover { background: #2a2e37; }
+.rec.on { background: #2f3442; border-color: #4a5060; }
+.rec .when { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rec .what { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+.rec .rm {
+  width: 22px; height: 22px; border: 0; border-radius: 5px; background: none; color: var(--muted);
+  font-size: 15px; cursor: pointer; padding: 0;
+}
+.rec .rm:hover { background: #3a2a2a; color: #ff8b8b; }
+.list-ops { display: flex; gap: 6px; margin-top: 8px; }
+.list-ops .btn[hidden] { display: none; }
+#recordList + .list-ops + p { margin: 8px 0 0; }
+
 /* ---------- 고르기 */
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 8px; }
+.seg button {
+  height: 34px; border-radius: 8px; border: 2px solid var(--line); background: #191b20; color: var(--text);
+  font: inherit; font-size: 14px; font-weight: 700; cursor: pointer;
+}
+.seg button.on { border-color: var(--accent); background: rgba(255, 138, 76, 0.12); }
+#pickHint:empty { display: none; }
+#pickHint { margin: 6px 0 0; }
+.canvas-wrap.no-art #view { visibility: hidden; }
 .design-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .design {
   display: grid; padding: 0 0 6px; border: 2px solid var(--line); border-radius: 9px; overflow: hidden;
