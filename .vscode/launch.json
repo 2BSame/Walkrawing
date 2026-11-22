@@ -82,6 +82,42 @@
             "args": ["--batch", "data"],
             "cwd": "${workspaceFolder}/music",
             "console": "integratedTerminal"
+        },
+        {
+            "name": "10. 주간 작품 (가장 최근 주: 주간 테마곡 + 요일 트랙)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/period_music/period.py",
+            "args": ["--week", "latest"],
+            "cwd": "${workspaceFolder}/period_music",
+            "console": "integratedTerminal"
+        },
+        {
+            "name": "11. 월간 작품 (가장 최근 달: 월간 테마곡 + 주차 테마곡)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/period_music/period.py",
+            "args": ["--month", "latest"],
+            "cwd": "${workspaceFolder}/period_music",
+            "console": "integratedTerminal"
+        },
+        {
+            "name": "12. 주간·월간 시험 (가짜 한 달 기록 만들고 월간 작품)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/period_music/period.py",
+            "args": ["--make-demo", "--demo", "--month", "latest"],
+            "cwd": "${workspaceFolder}/period_music",
+            "console": "integratedTerminal"
+        },
+        {
+            "name": "13. 곡 만들기 앱 (서버 → http://localhost:5190)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/walkrawing_app/server.py",
+            "args": ["--port", "5190"],
+            "cwd": "${workspaceFolder}/walkrawing_app",
+            "console": "integratedTerminal"
         }
     ],
     "inputs": [

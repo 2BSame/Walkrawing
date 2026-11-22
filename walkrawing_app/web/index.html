@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Walkrawing</title>
+  <link rel="stylesheet" href="/web/app.css">
+</head>
+<body>
+  <aside class="nav">
+    <div class="brand">Walkrawing</div>
+    <button class="nav-btn" data-view="make"><span class="ico">＋</span>곡 만들기</button>
+    <button class="nav-btn" data-view="cover"><span class="ico">▣</span>표지 편집<span class="badge" id="coverBadge" hidden></span></button>
+    <button class="nav-btn" data-view="library"><span class="ico">≡</span>보관함<span class="badge" id="libBadge" hidden></span></button>
+    <div class="nav-jobs" id="navJobs"></div>
+  </aside>
+
+  <main id="main">
+    <!-- 곡 만들기 -->
+    <section class="view" id="view-make">
+      <h1>무엇으로 곡을 만들까요?</h1>
+      <div class="seg" id="scopeSeg" role="tablist">
+        <button data-scope="day" class="on">하루</button>
+        <button data-scope="week">주간</button>
+        <button data-scope="month">월간</button>
+      </div>
+      <p class="hint" id="scopeHint"></p>
+      <label class="demo-toggle"><input type="checkbox" id="demoToggle"> 시험용 가짜 기록(한 달)도 보기</label>
+      <div class="cards" id="sourceCards"></div>
+      <div class="make-bar">
+        <div class="chips" id="genreChips">
+          <button data-genre="pop" class="on">pop</button>
+          <button data-genre="lofi">lofi</button>
+          <button data-genre="jazz">jazz</button>
+        </div>
+        <button class="primary" id="btnMake" disabled>곡 만들기</button>
+      </div>
+    </section>
+
+    <!-- 표지 편집 -->
+    <section class="view" id="view-cover">
+      <div class="cover-top">
+        <div>
+          <h2 id="coverTitle">앨범표지</h2>
+          <div class="sub" id="coverSub">곡을 만드는 동안 표지를 고르세요.</div>
+        </div>
+        <div class="progress" id="coverProgress"><div class="bar"><i></i></div><span></span></div>
+        <button class="primary" id="btnCoverOk" disabled>이 표지로 확정</button>
+      </div>
+      <div class="frame-wrap">
+        <iframe id="coverFrame" title="앨범표지 편집"></iframe>
+        <div class="frame-cover" id="frameCover">표지 편집기를 여는 중…</div>
+      </div>
+      <div class="empty" id="coverEmpty" hidden>지금 편집할 표지가 없습니다. 보관함의 앨범에서 '표지 다시 만들기'를 누르거나 새 곡을 만드세요.</div>
+    </section>
+
+    <!-- 보관함 -->
+    <section class="view" id="view-library">
+      <h1>보관함</h1>
+      <div class="grid" id="albumGrid"></div>
+      <div class="empty" id="libEmpty" hidden>아직 만든 곡이 없습니다. '곡 만들기'에서 시작하세요.</div>
+    </section>
+
+    <!-- 앨범 -->
+    <section class="view" id="view-album">
+      <div class="album-head">
+        <div class="flip" id="albumFlip" title="누르면 걸음 데이터">
+          <div class="face front" id="albumCover"></div>
+          <div class="face back" id="albumDetail"></div>
+        </div>
+        <div class="album-info">
+          <div class="kind" id="albumKind"></div>
+          <h1 id="albumTitle"></h1>
+          <div class="sub" id="albumSub"></div>
+          <div class="progress" id="albumProgress"><div class="bar"><i></i></div><span></span></div>
+          <div class="btns">
+            <button class="primary" id="btnPlayAll">▶ 전체 재생</button>
+            <button id="btnRecover">표지 다시 만들기</button>
+            <button id="btnDelete" class="ghost">지우기</button>
+          </div>
+          <p class="hint">표지를 누르면 표지 안에서 걸음 데이터를 볼 수 있습니다.</p>
+        </div>
+      </div>
+      <ol class="tracks" id="trackList"></ol>
+    </section>
+
+    <!-- 지금 재생 중 -->
+    <section class="view" id="view-now">
+      <div class="now">
+        <div class="now-left">
+          <div class="flip big" id="nowFlip" title="누르면 걸음 데이터">
+            <div class="face front" id="nowCover"></div>
+            <div class="face back" id="nowDetail"></div>
+          </div>
+          <div class="now-title" id="nowTitle"></div>
+          <div class="sub" id="nowSub"></div>
+        </div>
+        <div class="now-right">
+          <h3>재생 목록</h3>
+          <ol class="tracks small" id="nowQueue"></ol>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="player" id="player" hidden>
+    <div class="p-left" id="pOpen" title="지금 재생 중 크게 보기">
+      <div class="p-cover" id="pCover"></div>
+      <div class="p-text"><div class="p-title" id="pTitle"></div><div class="p-sub" id="pSub"></div></div>
+    </div>
+    <div class="p-mid">
+      <div class="p-btns">
+        <button id="pPrev" title="이전">⏮</button>
+        <button id="pPlay" class="round" title="재생/일시정지">▶</button>
+        <button id="pNext" title="다음">⏭</button>
+      </div>
+      <div class="p-seek"><span id="pCur">0:00</span><input type="range" id="pSeek" min="0" max="1000" value="0"><span id="pDur">0:00</span></div>
+    </div>
+    <div class="p-right"><input type="range" id="pVol" min="0" max="100" value="90" title="음량"></div>
+    <audio id="audio" preload="metadata"></audio>
+  </footer>
+
+  <div class="toast" id="toast" hidden></div>
+  <script src="/web/app.js"></script>
+</body>
+</html>

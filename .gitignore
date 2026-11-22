@@ -3,6 +3,10 @@
 __pycache__/
 music/output/
 music/songs/
+period_music/output/
+period_music/cache/
+period_music/demo_data/
+walkrawing_app/library/
 
 # 사운드폰트(.sf2): GitHub 파일 크기 제한을 넘는다. 받는 곳은 music/README.md
 music/tools/soundfonts/
