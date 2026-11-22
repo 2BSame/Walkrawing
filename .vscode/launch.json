@@ -1,0 +1,101 @@
+{
+    // F5(실행 및 디버그)에서 아래 항목을 골라 실행. 코드·데이터·결과는 모두 music/ 폴더 안(결과는 music/output/<기록 이름>/)
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "1. 합성 데이터로 시험",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/music/walk_music.py",
+            "args": ["--synthetic"],
+            "cwd": "${workspaceFolder}/music",
+            "console": "integratedTerminal"
+        },
+        {
+            "name": "2. 기록 하나 실행 (data 안의 zip/폴더)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/music/walk_music.py",
+            "args": ["--dir", "${input:recording}"],
+            "cwd": "${workspaceFolder}/music",
+            "console": "integratedTerminal"
+        },
+        {
+            "name": "3. 데이터 점검만 (--check)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/music/walk_music.py",
+            "args": ["--dir", "${input:recording}", "--check"],
+            "cwd": "${workspaceFolder}/music",
+            "console": "integratedTerminal"
+        },
+        {
+            "name": "4. 100m 보정 (실제 걸음 수 입력)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/music/walk_music.py",
+            "args": ["--dir", "${input:recording}", "--true-steps", "${input:trueSteps}", "--true-dist", "100"],
+            "cwd": "${workspaceFolder}/music",
+            "console": "integratedTerminal"
+        },
+        {
+            "name": "6. 기록 하나를 lofi·jazz·pop 전부 만들기 (비교 듣기)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/music/walk_music.py",
+            "args": ["--dir", "${input:recording}", "--genre", "all"],
+            "cwd": "${workspaceFolder}/music",
+            "console": "integratedTerminal"
+        },
+        {
+            "name": "7. pop 곡 구성 4가지 전부 만들기 (기본·サビ 시작·J-pop 정석·록)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/music/walk_music.py",
+            "args": ["--dir", "${input:recording}", "--genre", "pop", "--form", "all"],
+            "cwd": "${workspaceFolder}/music",
+            "console": "integratedTerminal"
+        },
+        {
+            "name": "8. pop 만들고 DAW용으로 내보내기 (트랙별 MIDI·스템·마커)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/music/walk_music.py",
+            "args": ["--dir", "${input:recording}", "--genre", "pop", "--daw"],
+            "cwd": "${workspaceFolder}/music",
+            "console": "integratedTerminal"
+        },
+        {
+            "name": "9. pop 드럼 인트로로 만들기 (드럼 → 기타 → 전원)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/music/walk_music.py",
+            "args": ["--dir", "${input:recording}", "--genre", "pop", "--intro", "drums"],
+            "cwd": "${workspaceFolder}/music",
+            "console": "integratedTerminal"
+        },
+        {
+            "name": "5. data 폴더 전체 일괄 처리 + 비교",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/music/walk_music.py",
+            "args": ["--batch", "data"],
+            "cwd": "${workspaceFolder}/music",
+            "console": "integratedTerminal"
+        }
+    ],
+    "inputs": [
+        {
+            "id": "recording",
+            "type": "promptString",
+            "description": "기록 경로 (예: data/2026-11-17_15-30-00.zip 또는 data/폴더이름)",
+            "default": "data/sample"
+        },
+        {
+            "id": "trueSteps",
+            "type": "promptString",
+            "description": "100m 걸으며 직접 센 걸음 수",
+            "default": "140"
+        }
+    ]
+}

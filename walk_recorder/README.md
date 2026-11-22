@@ -1,0 +1,145 @@
+# walk_recorder: 걸음 기록 앱 (안드로이드)
+
+폰에서 걸음 데이터(가속도·GPS·폰 만보기)를 기록하고 저장한다. 화면을 끄거나 최근 앱 목록에서 앱을 지워도 기록은 계속된다.
+저장 형식은 Sensor Logger와 같다. 그래서 음악 프로그램(`music/walk_music.py --dir`)이 코드를 고치지 않고 그대로 읽는다. 음악 쪽 코드는 한 줄도 바꾸지 않았다.
+
+## 폴더 구성
+
+| 경로 | 내용 |
+| --- | --- |
+| `app/src/main/java/com/walkrawing/recorder/RecordingService.kt` | 기록 본체. 포그라운드 서비스이고 센서·GPS·화면·배터리 이벤트를 받아 CSV로 쓴다. |
+| `app/src/main/java/com/walkrawing/recorder/MainActivity.kt` | 화면 하나. 시작·표시·정지 버튼, 배터리 최적화 해제, 기록 목록(누르면 zip으로 보내기)이 있다. |
+| `app/src/main/java/com/walkrawing/recorder/RecorderConfig.kt` | 숫자 설정. 샘플링, 배치, GPS 간격, 저장 간격, 최대 기록 시간이다. |
+| `app/src/main/java/com/walkrawing/recorder/core/` | 안드로이드와 상관없는 순수 Kotlin이다. 파일 형식, 시간 변환, 만보기, 끊김 통계, 저장소가 있다. 단위 테스트 대상이다. |
+| `app/src/test/` | JVM 단위 테스트 18개다. |
+| `tools/check_session.py` | PC에서 기록 zip을 점검한다. 백그라운드 끊김과 음악 호환을 본다. |
+
+## 빌드와 설치
+
+- **Android Studio**: `walk_recorder` 폴더를 열고, 폰을 USB 디버깅으로 연결한 뒤 Run을 누른다.
+- **터미널**: 이 폴더에서 실행한다. JDK는 Android Studio에 들어 있는 것을 쓴다.
+
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+.\gradlew.bat assembleDebug
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" install -r app\build\outputs\apk\debug\app-debug.apk
+```
+
+버전은 이 PC에 이미 받아 둔 것에 맞췄다. AGP 9.4.0, Gradle 9.6.0, compileSdk 37, targetSdk 36, minSdk 26(안드로이드 8)이다.
+
+## 기록하기
+
+1. **기록 시작**을 누르고 권한을 허용한다.
+   - 위치는 "앱 사용 중에만 허용"과 "정확한 위치"면 된다. 포그라운드 서비스라서 화면이 꺼져도 GPS를 받는다.
+   - 신체 활동은 폰 만보기용이다. 알림은 기록 중 알림을 띄우는 데 쓴다.
+2. **배터리 최적화 끄기**를 눌러 허용한다. 삼성 폰은 앱 정보 > 배터리에서 **제한 없음**도 고른다. 설정 > 배터리 > 백그라운드 사용 제한에서 이 앱이 "절전 앱"에 없는지도 확인한다.
+3. 화면을 꺼도 된다. 알림에 있는 **표시** 버튼은 Events.csv에 지점을 남긴다. 100m 보정의 시작·끝을 표시할 때 쓴다. **정지**를 누르면 저장된다.
+4. 최대 6시간이 지나면 저장하고 저절로 멈춘다(`MAX_RECORDING_MS`).
+
+## 저장 위치와 PC로 옮기기
+
+- 폰 안의 위치는 `Android/data/com.walkrawing.recorder/files/sessions/walk_<날짜>_<시각>/`이다.
+- 폴더 이름은 **폰의 현지 시각(한국 시간)**이다. Sensor Logger는 이름이 UTC라서 헷갈렸다. 예: `walk_2026-11-21_15-30-00`
+- 앱 목록에서 기록을 누르면 zip으로 묶여 공유 시트가 뜬다. 카카오톡, 드라이브, Quick Share 등으로 PC에 보내서 `music/data/`에 넣는다.
+- USB로 꺼낼 수도 있다: `adb pull /sdcard/Android/data/com.walkrawing.recorder/files/sessions/ .`
+
+## 파일 형식
+
+| 파일 | 내용 | 음악 쪽 |
+| --- | --- | --- |
+| `TotalAcceleration.csv` | 중력 포함 가속도. `time,seconds_elapsed,z,y,x`, 요청 100Hz | 걸음 감지에 쓴다(가장 먼저 찾는 파일) |
+| `Location.csv` | GPS 1초 간격. Sensor Logger 열에서 `mslAltitude*`만 뺐다 | 지도, 거리, 모퉁이 |
+| `Pedometer.csv` | 폰 만보기. 기록 시작 뒤 걸음 수(0부터) | 감지 걸음과 비교(`[검증]`) |
+| `Events.csv` | 이 앱만의 파일. 아래 표 참고 | 읽지 않음 |
+| `Metadata.csv` | 기기, 시작 시각, 시간대, 상태(`completed`/`interrupted`), 끝난 이유 | 읽지 않음 |
+| `Gravity.csv` | 중력 벡터. 기본으로는 끔(`RECORD_GRAVITY`) | 있으면 수직 방향에 쓴다 |
+
+- `time`은 epoch 나노초, `seconds_elapsed`는 기록 시작 뒤 초다. 모든 센서의 시각은 기록 시작 때 한 번 맞춘 같은 기준이다.
+- GPS를 한 번도 못 잡으면 `Location.csv`가 생기지 않는다(음악 쪽은 "위치 없음"으로 진행).
+- 2초마다 파일로 내려 쓴다. 앱이 강제로 죽어도 그 전까지는 남는다.
+
+| Events.csv `event` | 뜻 |
+| --- | --- |
+| `start`, `stop` | 시작과 끝. `stop`의 detail에 이유, 행 수, 평균 Hz, 최대 끊김, 걸음이 있다 |
+| `screen_off`, `screen_on` | 화면 꺼짐/켜짐. 백그라운드 점검의 기준이다 |
+| `gap` | 가속도 1초, GPS 10초를 넘는 끊김(센서 시각 기준) |
+| `battery` | 1분마다 배터리 %, 충전, 절전, Doze, 배터리 최적화 해제 여부 |
+| `device_idle`, `power_save` | Doze와 절전 모드가 바뀐 때 |
+| `mark` | 표시 버튼 |
+| `task_removed`, `trim_memory` | 최근 앱에서 지움, 메모리 부족 알림 |
+| `provider_enabled/disabled`, `location`, `sensor`, `sensor_missing`, `clock_offset` | GPS 켜짐/꺼짐, 쓴 센서, 센서 시각 보정 |
+
+## PC에서 점검
+
+Walkrawing 폴더에서 실행한다.
+
+```powershell
+.\.venv\Scripts\python.exe walk_recorder\tools\check_session.py music\data\walk_2026-11-21_15-30-00.zip
+```
+
+출력에서 볼 것:
+- `[형식]`: 파일 이름과 머리줄이 앱 형식과 같은지 본다.
+- `[가속도]`: 빈도와 1초 넘는 끊김(화면이 꺼진 중인지 켜진 중인지)을 본다.
+- `[화면]`: 화면이 꺼진 동안 기록이 몇 % 이어졌는지, 꺼짐·켜짐일 때 빈도를 본다. **백그라운드 시험의 핵심 줄이다.**
+- `[배터리]`: 시간당 소모를 본다.
+- `[음악 호환]`: 음악 프로그램이 실제로 불러서 낸 `[점검]`/`[경고]`다.
+
+곡을 만드는 방법은 Sensor Logger 기록과 같다: `walk_music.py --dir data\walk_....zip`
+
+## 테스트 방법
+
+### PC에서 (폰 없이)
+
+| 무엇 | 명령 | 결과(2026-11-21) |
+| --- | --- | --- |
+| 단위 테스트(형식·시간·만보기·끊김·저장·zip) | `.\gradlew.bat testDebugUnitTest` | 18개 통과 |
+| 린트(매니페스트·권한·API 레벨) | `.\gradlew.bat lintDebug` | 오류 0, 경고 8(버전·버튼 모양) |
+| 점검 스크립트 자체 시험(화면 꺼짐·3초 끊김이 든 가짜 기록) | `check_session.py --self-test` | 9개 통과 |
+| 음악 프로그램 전체 흐름 | `check_session.py --make-fake 가짜.zip` 다음에 `walk_music.py --dir 가짜.zip` | 감지 543 / 만보기 541(+0.4%), 구간 5개, song.mid 생성 |
+
+단위 테스트는 `core/`만 다룬다. 서비스와 화면(센서·GPS·알림·권한)은 폰에서만 시험할 수 있다.
+
+### 폰에서 (순서대로)
+
+| 회차 | 방법 | 통과 기준(`check_session.py` 출력) |
+| --- | --- | --- |
+| 1 | 화면 켠 채 야외에서 2분 | `[형식] 통과`, 가속도 45Hz 이상, GPS 정확도 중앙 10m 안쪽 |
+| 2 | 주머니에 넣고 **화면 끈 채 10분** (가이드라인의 3회차) | `[화면] 꺼진 동안 가속도 기록 100%`, 꺼짐/켜짐 빈도가 거의 같음, GPS 끊김 0 |
+| 3 | 기록 중 최근 앱 목록에서 앱을 지운다 | `task_removed` 뒤에도 기록이 이어지고 `status=completed` |
+| 4 | Doze 강제 (아래 명령) 5분 | `device_idle on`이 찍혀도 가속도 끊김 0 |
+| 5 | 설정 > 앱 > 강제 중지 | 다시 열면 목록에 "중간에 끊김", 끝 2초 안쪽까지 데이터가 남음 |
+| 6 | 100m 직선: 시작·끝에 **표시**, 걸음 직접 세기 | `[표시]` 사이 시간, 그다음 `walk_music.py --true-steps N --true-dist 100` |
+| 7 | Sensor Logger와 **동시에** 15분 기록 | 두 기록의 감지 걸음·빈도·GPS 점 수가 비슷함 |
+| 8 | 30~60분 걷기 | `[배터리]` 시간당 소모(참고: 깨우기 잠금 + GPS라 몇 %/시간 예상) |
+| 9 | 절전 모드 켜고 10분 | `power_save on`, 빈도·GPS가 떨어지는지 |
+
+Doze 강제 명령(폰을 USB로 연결하고 화면을 끈 뒤):
+
+```powershell
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" shell dumpsys battery unplug
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" shell dumpsys deviceidle force-idle
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" shell dumpsys deviceidle unforce
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" shell dumpsys battery reset
+```
+
+## 백그라운드에서 끊기지 않게 한 장치
+
+1. 포그라운드 서비스(type `location|health`)를 쓴다. 알림이 떠 있는 동안 시스템이 앱을 함부로 죽이지 않는다. 안드로이드 14+는 타입별 권한이 필요하다. 위치 권한이 없으면 health 타입만 쓴다.
+2. 부분 깨우기 잠금(`PARTIAL_WAKE_LOCK`)을 건다. 화면이 꺼져도 CPU가 잠들지 않아 센서 FIFO 값이 버려지지 않는다. 대신 배터리를 더 쓴다.
+3. 센서를 1초 배치로 받는다. 센서 칩이 모았다가 한 번에 보내고, 각 값의 시각은 센서가 잰 시각 그대로다.
+4. 센서 콜백은 별도 작업 스레드에서 받는다.
+5. 시간은 시작할 때 벽시계와 경과 시계를 한 번 맞춘다. 기록 중에 폰 시계가 바뀌어도 센서끼리 어긋나지 않는다.
+
+## 부족한 것 (아직 안 한 것)
+
+- **실기기 시험을 안 했다.** 이 PC에는 폰이 연결되어 있지 않고 에뮬레이터 이미지도 없다. 백그라운드 동작은 기종과 One UI 버전마다 달라서 위 폰 시험이 필요하다.
+- 앱이 죽으면 다시 켜지지 않는다(`START_NOT_STICKY`). 끊긴 기록은 다음에 앱을 열 때 "중간에 끊김"으로 표시만 한다. 재부팅 뒤 이어 기록하는 기능도 없다. 안드로이드 12+는 백그라운드에서 위치 포그라운드 서비스를 다시 시작할 수 없어서 따로 설계가 필요하다.
+- 삼성 "절전 앱"이나 "사용하지 않는 앱 절전" 설정은 앱이 대신 바꿀 수 없다. 사용자가 직접 확인해야 한다.
+- PC로 자동 업로드하는 기능이 없다. 지금은 공유 시트로 직접 보낸다(가이드라인의 다음 단계인 "서버/파이썬 연동").
+- 폰에서 곡을 만들지 않는다(Kotlin 이식은 나중 단계).
+- 기록 삭제, 용량 관리, 일시정지와 이어하기가 없다. 15분 기록은 약 4~6MB다.
+- GPS는 `LocationManager`의 GPS만 쓴다(Google Fused Location은 안 씀). 도심·실내에서는 정확도가 떨어질 수 있다.
+- 자이로·방향 센서는 기록하지 않는다(음악 쪽이 쓰지 않음).
+- 스토어에 올리려면 더 필요한 것이 있다: 릴리스 서명 키, 배터리 최적화 요청과 health 서비스 타입의 사용 이유, 위치 개인정보 처리방침, 백업 설정(`dataExtractionRules`).
+- iOS 앱은 없다.
+- targetSdk 37(안드로이드 17)의 동작 변경은 검토하지 않았다. 라이브러리도 캐시에 있던 예전 버전이다(core-ktx 1.9.0, appcompat 1.6.1).

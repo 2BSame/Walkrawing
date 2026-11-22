@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 안드로이드 15+는 화면이 상태 표시줄 아래까지 그려진다. 여백은 MainActivity에서 인셋으로 준다. -->
+    <style name="Theme.WalkRecorder" parent="Theme.AppCompat.DayNight.NoActionBar" />
+</resources>

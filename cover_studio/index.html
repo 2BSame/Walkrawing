@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Walkrawing 커버 스튜디오</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <!-- 표지 글자용 글꼴. 인터넷이 없으면 맑은 고딕 등 시스템 글꼴로 그려진다. -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@400;500;700;900&family=Noto+Serif+KR:wght@400;700&display=swap">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Walkrawing <span>커버 스튜디오</span></div>
+    <div class="actions">
+      <label class="btn" title="Sensor Logger zip, CSV, 곡 정보 summary.json 을 한꺼번에 골라도 됩니다">
+        걸음 기록 열기
+        <input type="file" id="fileWalk" multiple accept=".zip,.csv,.json" hidden>
+      </label>
+      <label class="btn" title="압축을 푼 기록 폴더나 walk_recorder 앱의 walk_… 폴더">
+        폴더 열기
+        <input type="file" id="fileDir" webkitdirectory hidden>
+      </label>
+      <button class="btn" id="btnSample" type="button">예시 데이터</button>
+      <button class="btn primary" id="btnExport" type="button">앨범표지 저장</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="panel left" aria-label="걸음 기록">
+      <section class="card">
+        <h2>걸음 기록</h2>
+        <div id="recordInfo"></div>
+      </section>
+      <section class="card">
+        <h2>분당 걸음 <span class="muted small">· 회색 띠는 멈춘 때</span></h2>
+        <div id="chartBox"></div>
+      </section>
+    </aside>
+
+    <section class="stage">
+      <div class="canvas-wrap" id="canvasWrap">
+        <canvas id="view" aria-label="앨범표지 미리보기"></canvas>
+        <div class="empty">
+          <h1>걸음으로 그리는 앨범표지</h1>
+          <p>Sensor Logger zip, 압축 푼 기록 폴더, 또는 walk_recorder 앱 기록 폴더를 여기로 끌어다 놓으세요.</p>
+          <p class="muted">music/output/&lt;기록&gt;/summary.json 도 함께 넣으면 곡의 조·BPM과 곡 구간 색을 씁니다.</p>
+          <div class="empty-actions">
+            <label class="btn primary">걸음 기록 열기<input type="file" id="fileWalk2" multiple accept=".zip,.csv,.json" hidden></label>
+            <button class="btn" type="button" id="btnSample2">예시 데이터로 해 보기</button>
+          </div>
+        </div>
+        <div class="drop-hint">여기에 놓기</div>
+      </div>
+      <div class="statusbar"><span id="status">준비</span></div>
+    </section>
+
+    <aside class="panel right" aria-label="고르기">
+      <section class="card">
+        <h2><b>1</b> 디자인</h2>
+        <div id="designGrid" class="design-grid"></div>
+      </section>
+      <section class="card">
+        <h2><b>2</b> 색</h2>
+        <div id="paletteList" class="palette-list"></div>
+      </section>
+      <section class="card">
+        <h2><b>3</b> 제목</h2>
+        <div class="title-row">
+          <input type="text" id="titleInput" aria-label="앨범 제목" maxlength="60">
+          <button class="btn small" type="button" id="titleReset" title="기록 날짜로 만든 제목(예: 11월 17일, 하루 걸음)">기본 제목</button>
+        </div>
+      </section>
+      <section class="card">
+        <h2><b>4</b> 표지에 넣을 기록</h2>
+        <div id="statKeys" class="keys"></div>
+        <div id="genreBox"></div>
+      </section>
+      <button class="btn primary big" id="btnExport2" type="button">앨범표지 저장 (3000×3000)</button>
+    </aside>
+  </main>
+
+  <dialog id="exportDialog">
+    <form method="dialog" class="export-form">
+      <h2>앨범표지 저장</h2>
+      <label>크기
+        <select id="exportSize">
+          <option value="3000" selected>3000 × 3000 (음원 유통 권장)</option>
+          <option value="4000">4000 × 4000</option>
+          <option value="1400">1400 × 1400 (최소 권장)</option>
+          <option value="1000">1000 × 1000 (미리보기·SNS)</option>
+        </select>
+      </label>
+      <label>형식
+        <select id="exportFormat">
+          <option value="png" selected>PNG (화질 그대로)</option>
+          <option value="jpeg">JPG (파일 작음, 품질 95%)</option>
+        </select>
+      </label>
+      <p class="muted small">음원 유통 사이트는 보통 정사각형 3000×3000 JPG/PNG를 요구합니다. 질감 때문에 PNG가 10MB를 넘을 수 있으니, 용량 제한이 있으면 JPG로 저장하세요.</p>
+      <div class="dialog-actions">
+        <button class="btn" value="cancel" type="submit">취소</button>
+        <button class="btn primary" value="ok" type="submit">저장</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 1) 데이터: 불러오기와 분석 (화면과 무관, Kotlin으로 옮길 부분) -->
+  <script src="js/core/dsp.js"></script>
+  <script src="js/core/zip.js"></script>
+  <script src="js/core/csv.js"></script>
+  <script src="js/core/walkdata.js"></script>
+  <script src="js/core/analysis.js"></script>
+  <script src="js/core/format.js"></script>
+  <script src="js/core/palettes.js"></script>
+  <!-- 2) 시각화 스타일 (하나에 파일 하나) -->
+  <script src="js/styles/common.js"></script>
+  <script src="js/styles/route.js"></script>
+  <script src="js/styles/record.js"></script>
+  <script src="js/styles/ridge.js"></script>
+  <script src="js/styles/flow.js"></script>
+  <script src="js/styles/stripes.js"></script>
+  <!-- 3) 그리기: 레이어, 마감 효과, 합치기 -->
+  <script src="js/render/layers.js"></script>
+  <script src="js/render/effects.js"></script>
+  <script src="js/render/renderer.js"></script>
+  <!-- 4) 화면: 디자인 5가지, 기록 그래프, 고르기 -->
+  <script src="js/app/designs.js"></script>
+  <script src="js/app/chart.js"></script>
+  <script src="js/app/main.js"></script>
+</body>
+</html>

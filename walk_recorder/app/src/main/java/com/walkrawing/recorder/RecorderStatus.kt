@@ -1,0 +1,42 @@
+package com.walkrawing.recorder
+
+import android.content.Context
+import java.io.File
+
+/**
+ * 서비스가 1초마다 갱신하고 화면이 1초마다 읽는 현재 상태.
+ * 같은 프로세스 안에서만 공유한다. 앱이 죽으면 기본값(기록 안 함)으로 돌아간다.
+ */
+object RecorderStatus {
+    data class Snapshot(
+        val recording: Boolean = false,
+        val sessionName: String? = null,
+        val elapsedSec: Double = 0.0,
+        val accRows: Long = 0,
+        val accRateHz: Double = 0.0,
+        val accMaxGapSec: Double = 0.0,
+        val accGaps: Int = 0,
+        val locRows: Long = 0,
+        val locAccuracyM: Float? = null,
+        val locationProvider: String = "none",
+        val phoneSteps: Long? = null,
+        val marks: Int = 0,
+        val screenOn: Boolean = true,
+        val fgsTypes: String = "",
+        val warnings: List<String> = emptyList(),
+    )
+
+    @Volatile
+    var current: Snapshot = Snapshot()
+
+    /** 마지막으로 끝난 기록의 이름과 이유. 화면에 보여 준다. */
+    @Volatile
+    var lastResult: String? = null
+}
+
+/** 기록 폴더 위치: /sdcard/Android/data/com.walkrawing.recorder/files/sessions/ (USB·adb로 꺼낼 수 있다) */
+fun sessionsRoot(context: Context): File =
+    File(context.getExternalFilesDir(null) ?: context.filesDir, "sessions")
+
+/** 공유용 zip을 잠깐 두는 곳(FileProvider가 여기만 내보낸다). */
+fun exportsDir(context: Context): File = File(context.cacheDir, "exports")

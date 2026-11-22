@@ -1,0 +1,15 @@
+# 크거나 다시 만들 수 있는 것
+.venv/
+__pycache__/
+music/output/
+music/songs/
+
+# 사운드폰트(.sf2): GitHub 파일 크기 제한을 넘는다. 받는 곳은 music/README.md
+music/tools/soundfonts/
+*.sf2
+
+# 실제 걸음 기록 원본(GPS 위치 포함). 예시 데이터(music/data/sample)는 올린다
+music/data/*.zip
+
+# 이 컴퓨터에서만 쓰는 설정
+.claude/
