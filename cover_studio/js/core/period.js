@@ -103,5 +103,90 @@
     });
   }
 
-  WC.period = { dayKey, anchorOf, build, options, weekday, addDays, WD, md };
+  // ---------------------------------------------------------------- 하루 묶기
+  // 같은 날 기록 여러 개를 시간 순서대로 이어 붙여 기록 하나처럼 쓸 수 있게 한다(기록 사이 4초는 멈춤으로 본다).
+  // 기록이 하나면 그 기록을 그대로 돌려준다. 결과의 parts = 이어 붙인 기록들의 [시작, 끝] 시각.
+  const GAP = 4;
+  const R_EARTH = 6371000, rad = (d) => d * Math.PI / 180;
+  function geoOffset(ref, g) {
+    if (!ref || !g) return [0, 0];
+    return [R_EARTH * rad(g.lon0 - ref.lon0) * Math.cos(rad(ref.lat0)), R_EARTH * rad(g.lat0 - ref.lat0)];
+  }
+
+  function mergeDay(records) {
+    if (records.length === 1) return records[0];
+    const first = records[0];
+    const fs = first.wave.fs;
+    const out = {
+      version: 1, merged: true, label: `${dayKey(first) || first.label} 하루(기록 ${records.length}개)`,
+      device: first.device, startEpoch: first.startEpoch, timezone: first.timezone, geo: first.geo,
+      id: `day:${dayKey(first) || first.id}`,
+      steps: { t: [], amp: [], cad: [], x: [], y: [] },
+      path: { t: [], x: [], y: [], source: records.every((d) => d.path.source === 'gps') ? 'gps' : 'gps+steps' },
+      wave: { fs, v: [], env: [] },
+      series: { fs: 1, cadence: [], speed: [], energy: [] },
+      segments: [], segmentSource: 'auto', stops: [], turns: [], parts: [], song: null,
+    };
+    let off = 0;
+    records.forEach((d, k) => {
+      const [ox, oy] = geoOffset(first.geo, d.geo);
+      const S = d.steps;
+      for (let i = 0; i < S.t.length; i++) {
+        out.steps.t.push(S.t[i] + off); out.steps.amp.push(S.amp[i]); out.steps.cad.push(S.cad[i]);
+        out.steps.x.push(S.x[i] + ox); out.steps.y.push(S.y[i] + oy);
+      }
+      for (let i = 0; i < d.path.t.length; i++) { out.path.t.push(d.path.t[i] + off); out.path.x.push(d.path.x[i] + ox); out.path.y.push(d.path.y[i] + oy); }
+      const w0 = Math.round(off * fs);
+      while (out.wave.v.length < w0) { out.wave.v.push(0); out.wave.env.push(0); }
+      for (let i = 0; i < d.wave.v.length; i++) { out.wave.v.push(d.wave.v[i]); out.wave.env.push(d.wave.env[i]); }
+      const s0 = Math.round(off);
+      for (const name of ['cadence', 'speed', 'energy']) {
+        const a = out.series[name];
+        while (a.length < s0) a.push(0);
+        for (const x of d.series[name]) a.push(x);
+      }
+      for (const s of d.segments) out.segments.push(Object.assign({}, s, { start: s.start + off, end: s.end + off }));
+      for (const s of d.stops) out.stops.push({ start: s.start + off, end: s.end + off });
+      for (const t of d.turns) out.turns.push(Object.assign({}, t, { t: t.t + off, x: t.x + ox, y: t.y + oy }));
+      out.parts.push({ id: d.id, label: d.label, start: off, end: off + d.duration, startEpoch: d.startEpoch });
+      if (k < records.length - 1) out.stops.push({ start: off + d.duration, end: off + d.duration + GAP });
+      off += d.duration + GAP;
+    });
+    out.duration = off - GAP;
+    const sum = (f) => records.reduce((n, d) => n + (f(d) || 0), 0);
+    const steps = sum((d) => d.stats.steps);
+    const wavg = (f) => (steps ? records.reduce((n, d) => n + (f(d) || 0) * d.stats.steps, 0) / steps : 0);
+    out.stats = {
+      steps,
+      pedometerSteps: records.every((d) => d.stats.pedometerSteps != null) ? sum((d) => d.stats.pedometerSteps) : null,
+      distance: sum((d) => d.stats.distance),
+      meanCadence: wavg((d) => d.stats.meanCadence),
+      energy: wavg((d) => d.stats.energy),
+      variability: wavg((d) => d.stats.variability),
+      curviness: wavg((d) => d.stats.curviness),
+      gpsCoverage: records.reduce((n, d) => n + d.stats.gpsCoverage * d.duration, 0) / Math.max(1, out.duration),
+    };
+    out.ranges = {
+      cadence: [Math.min(...records.map((d) => d.ranges.cadence[0])), Math.max(...records.map((d) => d.ranges.cadence[1]))],
+      speed: [Math.min(...records.map((d) => d.ranges.speed[0])), Math.max(...records.map((d) => d.ranges.speed[1]))],
+      energy: [0, 1],
+    };
+    return out;
+  }
+
+  // 날짜별 목록(최근 날이 먼저): [{ key, records(시간순), steps }]. 날짜를 모르는 기록은 따로 한 칸.
+  function days(records) {
+    const map = new Map();
+    for (const d of records) {
+      const k = dayKey(d) || `rec:${d.id}`;
+      if (!map.has(k)) map.set(k, []);
+      map.get(k).push(d);
+    }
+    return Array.from(map.entries()).map(([key, recs]) => {
+      recs.sort((a, b) => (a.startEpoch || 0) - (b.startEpoch || 0));
+      return { key, records: recs, steps: recs.reduce((n, d) => n + d.stats.steps, 0) };
+    }).sort((a, b) => ((b.records[0].startEpoch || 0) - (a.records[0].startEpoch || 0)));
+  }
+
+  WC.period = { dayKey, anchorOf, build, options, weekday, addDays, WD, md, mergeDay, days, geoOffset };
 })(window.WC = window.WC || {});

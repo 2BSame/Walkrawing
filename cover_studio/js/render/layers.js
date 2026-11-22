@@ -66,14 +66,24 @@
   }
 
   // ---------------------------------------------------------------- 시각화
+  // L.recordId가 있으면 그 기록 하나를 그린다(하루·기간의 기록을 칸마다 펼칠 때). 없으면 env.data.
   function renderViz(ctx, L, env) {
     const st = WC.styles[L.style];
-    if (!st || !env.data) return;
+    const data = L.recordId ? env.records && env.records.get(L.recordId) : env.data;
+    if (!st || !data) return;
     const p = Object.assign(WC.defaultParams(L.style), L.params);
-    const [t0, t1] = WC.timeWindow(env.data, p);
-    const e = Object.assign({}, env, { t0, t1, color: WC.makeColorizer(env.data, p, env.pal) });
+    const [t0, t1] = WC.timeWindow(data, p);
+    const e = Object.assign({}, env, { data, t0, t1, color: WC.makeColorizer(data, p, env.pal) });
     ctx.save();
-    st.draw(ctx, env.data, p, e);
+    st.draw(ctx, data, p, e);
+    ctx.restore();
+  }
+
+  // 붓 자국(styles/brush.js)
+  function renderBrush(ctx, L, env) {
+    if (!WC.brush) return;
+    ctx.save();
+    WC.brush.draw(ctx, Object.assign(WC.brush.defaults(), L.params), env);
     ctx.restore();
   }
 
@@ -178,6 +188,7 @@
     background: renderBackground,
     viz: renderViz,
     days: renderDays,
+    brush: renderBrush,
     text: renderText,
     stats: renderStats,
   };

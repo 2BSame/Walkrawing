@@ -62,9 +62,25 @@
     return periodCache.P;
   }
 
+  // 하루 모드: 고른 기록(sel.recordId)이 있는 날의 기록을 모두 묶는다(기록 하나면 그대로)
+  let dayCache = { key: '', data: null, parts: [] };
+  function currentDay() {
+    const rec = currentRecord();
+    if (!rec) return { data: null, parts: [] };
+    const k = WC.period.dayKey(rec);
+    const key = `${app.recordsVersion}|${k || rec.id}`;
+    if (dayCache.key !== key) {
+      const parts = k ? sortedRecords().filter((d) => WC.period.dayKey(d) === k).reverse() : [rec];
+      dayCache = { key, data: WC.period.mergeDay(parts), parts };
+    }
+    return dayCache;
+  }
+
   function current() {
     const P = currentPeriod();
-    return { P, data: P ? null : currentRecord() };
+    if (P) return { P, data: null, parts: P.slots.flatMap((s) => s.records) };
+    const d = currentDay();
+    return { P: null, data: d.data, parts: d.parts };
   }
   const hasArt = () => { const c = current(); return !!(c.P || c.data); };
 
@@ -72,13 +88,13 @@
     const s = app.sel;
     return { design: design || s.design, palette: s.palette, title: s.titles[s.mode], keys: s.keys, keysPeriod: s.keysPeriod, genre: s.genre };
   }
-  app.buildDoc = (design) => { const c = current(); return WC.designs.buildDoc(selFor(design), c.data, c.P); };
+  app.buildDoc = (design) => { const c = current(); return WC.designs.buildDoc(selFor(design), c.data, c.P, c.parts); };
 
   app.envFor = (doc, data, P) => {
     const pal = WC.palettes.getPalette(doc, data || (P && P.slots.find((s) => s.records.length) || { records: [] }).records[0]);
     const scope = P ? `${P.kind}:${P.anchor}` : data ? data.id : 'none';
     return {
-      data, period: P, doc, pal, bg: pal.bg[0], palKey: JSON.stringify(pal),
+      data, period: P, records: app.records, doc, pal, bg: pal.bg[0], palKey: JSON.stringify(pal),
       dataVersion: `${app.recordsVersion}|${scope}`, fontVersion: app.fontVersion,
     };
   };
@@ -119,7 +135,7 @@
     $('canvasWrap').classList.toggle('is-empty', empty);
     $('canvasWrap').classList.toggle('no-art', !empty && !c.P && !c.data);
     if (!c.P && !c.data) return;
-    const doc = WC.designs.buildDoc(selFor(), c.data, c.P);
+    const doc = WC.designs.buildDoc(selFor(), c.data, c.P, c.parts);
     ensureFonts(doc, c.data, c.P);
     app.renderer.prune(doc);
     app.renderer.composite(app.view, doc, app.envFor(doc, c.data, c.P));
@@ -207,11 +223,16 @@
       ['구간', `${data.segments.length}개`, data.segmentSource === 'song' ? '곡과 같은 구간' : '자동으로 나눔'],
     ];
     if (song) list.push(['곡', `${song.key} · ${song.bpm} BPM`, song.genre]);
-    box.append(el('div', { class: 'rec-label', text: data.label }));
+    if (data.merged) {
+      list[1] = ['시작', p ? `${p.hh}:${p.mm}` : '모름', `기록 ${data.parts.length}개를 이어 붙임`];
+      list[6] = ['기록', `${data.parts.length}개`, '그날 걸은 것 모두'];
+    }
+    box.append(el('div', { class: 'rec-label', text: data.merged ? `${p ? `${p.y}.${p.m}.${p.d}` : ''} 하루 · 기록 ${data.parts.length}개` : data.label }));
     box.append(tiles(list));
     if (data.path.source === 'gps+steps') box.append(el('p', { class: 'warn', text: `GPS가 기록의 ${Math.round(data.stats.gpsCoverage * 100)}%에만 있어서 나머지 길은 마지막 방향으로 이어 그렸습니다.` }));
     else if (data.path.source === 'steps') box.append(el('p', { class: 'warn', text: 'GPS가 없어서 걸음 빠르기 변화로 길 모양을 만들었습니다(실제 길과 다릅니다).' }));
-    if (!data.song && !data.example) box.append(el('p', { class: 'muted small', text: 'music/output/<기록>/summary.json 을 함께 넣으면 곡의 조·BPM과 곡 구간이 들어갑니다.' }));
+    if (data.merged) box.append(el('p', { class: 'muted small', text: '그날 기록을 모두 이어 붙인 하루입니다. 곡 정보(조·BPM)는 기록이 하나뿐인 날에만 표지에 넣을 수 있습니다.' }));
+    else if (!data.song && !data.example) box.append(el('p', { class: 'muted small', text: 'music/output/<기록>/summary.json 을 함께 넣으면 곡의 조·BPM과 곡 구간이 들어갑니다.' }));
     WC.chart.cadenceChart($('chartBox'), data);
   }
 
@@ -224,8 +245,7 @@
     $('btnClearExamples').hidden = !list.some((d) => d.example);
     $('btnClearAll').hidden = !list.length;
     if (!list.length) { box.append(el('li', { class: 'muted small', text: '아직 없습니다. 위쪽 버튼으로 기록을 여세요. 여러 개를 한 번에 골라도 됩니다.' })); return; }
-    const { P, data } = current();
-    const inScope = new Set(P ? P.slots.flatMap((s) => s.records.map((d) => d.id)) : data ? [data.id] : []);
+    const inScope = new Set(current().parts.map((d) => d.id));
     for (const d of list) {
       const p = WC.format.dateParts(d);
       const when = p ? `${+p.m}.${+p.d} (${p.weekday.slice(0, 1)}) ${p.hh}:${p.mm}` : '날짜 모름';
@@ -265,11 +285,14 @@
     sel.textContent = '';
     const list = sortedRecords();
     if (app.sel.mode === 'day') {
+      // 하루 = 그날 기록을 모두 묶은 것. 고르면 그날 첫 기록을 가리킨다(sel.recordId).
       const cur = currentRecord();
-      for (const d of list) {
-        const p = WC.format.dateParts(d);
-        const o = el('option', { value: d.id, text: `${p ? `${p.y}.${p.m}.${p.d} ${p.hh}:${p.mm}` : '날짜 모름'} · ${WC.format.num(d.stats.steps)}걸음` });
-        if (cur && d.id === cur.id) o.selected = true;
+      const curKey = cur ? WC.period.dayKey(cur) || `rec:${cur.id}` : null;
+      for (const day of WC.period.days(list)) {
+        const d = day.records[0], p = WC.format.dateParts(d);
+        const when = p ? `${p.y}.${p.m}.${p.d} (${p.weekday.slice(0, 1)})` : `날짜 모름 (${d.label})`;
+        const o = el('option', { value: d.id, text: `${when} · ${day.records.length > 1 ? `기록 ${day.records.length}개 · ` : ''}${WC.format.num(day.steps)}걸음` });
+        if (day.key === curKey) o.selected = true;
         sel.append(o);
       }
     } else {
@@ -302,25 +325,28 @@
     for (const b of grid.children) {
       const d = WC.designs.DESIGNS.find((x) => x.id === b.dataset.id);
       b.querySelector('.desc').textContent = app.sel.mode === 'day' ? d.desc : d.descDays;
+      b.hidden = !WC.designs.available(d, app.sel.mode);   // 달력은 주간·월간에만
     }
     markSelected();
-    let { P, data } = current();
-    if (!P && !data) data = sampleData();
+    let { P, data, parts } = current();
+    if (!P && !data) { data = sampleData(); parts = [data]; }
     const r = new WC.Renderer();
-    const btns = Array.from(grid.children);
+    const btns = Array.from(grid.children).filter((b) => !b.hidden);
     let i = 0;
     const next = () => {
       if (job !== thumbJob || i >= btns.length) return;
       const b = btns[i++];
-      const doc = WC.designs.buildDoc(selFor(b.dataset.id), data, P);
+      const doc = WC.designs.buildDoc(selFor(b.dataset.id), data, P, parts);
       try { r.composite(b.querySelector('canvas'), doc, app.envFor(doc, data, P), { cache: false }); } catch (e) { console.warn(e); }
       setTimeout(next, 0);
     };
     setTimeout(next, 10);
   }
   function markSelected() {
+    const avail = WC.designs.DESIGNS.filter((d) => WC.designs.available(d, app.sel.mode));
+    const shown = avail.some((d) => d.id === app.sel.design) ? app.sel.design : avail[0].id;   // 하루에는 달력이 없어 포스터로
     for (const b of $('designGrid').children) {
-      const on = b.dataset.id === app.sel.design;
+      const on = b.dataset.id === shown;
       b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
     }
     for (const b of $('paletteList').children) {
@@ -523,7 +549,7 @@
     await tick();
     const cv = document.createElement('canvas');
     cv.width = size; cv.height = size;
-    const doc = WC.designs.buildDoc(selFor(), c.data, c.P);
+    const doc = WC.designs.buildDoc(selFor(), c.data, c.P, c.parts);
     new WC.Renderer().composite(cv, doc, app.envFor(doc, c.data, c.P), { cache: false });
     const type = format === 'jpeg' ? 'image/jpeg' : 'image/png';
     const blob = await new Promise((res) => cv.toBlob(res, type, 0.95));

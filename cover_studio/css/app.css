@@ -149,6 +149,7 @@ h2 b {
 .design .name { font-size: 13px; font-weight: 700; padding: 0 7px; }
 .design .desc { font-size: 10.5px; color: var(--muted); padding: 0 7px; line-height: 1.3; }
 .design:hover { border-color: #5a6070; }
+.design[hidden] { display: none; }
 .design.on { border-color: var(--accent); }
 
 .palette-list { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }

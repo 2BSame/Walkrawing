@@ -42,7 +42,7 @@
       const [elo, ehi] = envRange(data);
       const contrast = p.contrast == null ? 0.8 : p.contrast;
       const S = data.steps;
-      const sigma = rowDur / P * (p.peak || 1.4);
+      let sigma = rowDur / P * (p.peak || 1.4);
       const stepPeaks = (t) => {
         let i = WC.dsp.searchSorted(S.t, t - sigma * 3), v = 0;
         for (; i < S.t.length && S.t[i] <= t + sigma * 3; i++) {
@@ -69,9 +69,30 @@
       ctx.lineJoin = 'round';
       ctx.lineWidth = p.width;
       const sw = p.source === 'steps' ? 0 : Math.round(p.smooth * 8);
-      for (let r = 0; r < rows; r++) {
-        const y = rows === 1 ? yBot : yTop + (yBot - yTop) * r / (rows - 1);
-        const tr = env.t0 + r * rowDur;
+      // 줄 목록. 하루에 기록이 여러 개면(data.parts) 기록마다 갈래를 나누고 갈래 사이를 띄운다.
+      const lines = [];
+      const parts = (data.parts || []).filter((q) => q.end > env.t0 && q.start < env.t1);
+      if (parts.length > 1 && p.branches !== false) {
+        const total = parts.reduce((n, q) => n + (Math.min(q.end, env.t1) - Math.max(q.start, env.t0)), 0);
+        const per = parts.map((q) => Math.max(3, Math.round(rows * (Math.min(q.end, env.t1) - Math.max(q.start, env.t0)) / total)));
+        const count = per.reduce((a, b) => a + b, 0);
+        const gapK = 4;     // 갈래 사이 = 줄 간격의 몇 배
+        const step = (yBot - yTop) / Math.max(1, count - 1 + (parts.length - 1) * (gapK - 1));
+        let y = yTop;
+        parts.forEach((q, gi) => {
+          const a = Math.max(q.start, env.t0), b = Math.min(q.end, env.t1), d = (b - a) / per[gi];
+          // 갈래마다 한 색, 첫 줄 왼쪽에 시작 시각
+          const col = env.pal.ink[gi % env.pal.ink.length];
+          const tp = q.startEpoch != null ? WC.format.dateParts({ startEpoch: q.startEpoch, timezone: data.timezone }) : null;
+          for (let r = 0; r < per[gi]; r++) { lines.push({ t: a + r * d, dur: d, y, col, label: r === 0 && tp ? `${tp.hh}:${tp.mm}` : null }); y += step; }
+          y += step * (gapK - 1);
+        });
+      } else {
+        for (let r = 0; r < rows; r++) lines.push({ t: env.t0 + r * rowDur, dur: rowDur, y: rows === 1 ? yBot : yTop + (yBot - yTop) * r / (rows - 1) });
+      }
+      for (const ln of lines) {
+        const y = ln.y, tr = ln.t, rowDur = ln.dur;
+        sigma = rowDur / P * (p.peak || 1.4);
         let vals = [];
         for (let j = 0; j < P; j++) vals.push(sample(tr + rowDur * j / (P - 1)));
         vals = WC.movingAverage(vals, sw);
@@ -89,11 +110,17 @@
           ctx.closePath();
           ctx.fill();
         }
-        ctx.strokeStyle = env.color(tr + rowDur / 2);
+        ctx.strokeStyle = ln.col || env.color(tr + rowDur / 2);
         ctx.beginPath();
         ctx.moveTo(pts[0][0], pts[0][1]);
         for (const q of pts) ctx.lineTo(q[0], q[1]);
         ctx.stroke();
+        if (ln.label) {
+          ctx.fillStyle = WC.color.rgba(WC.color.resolve('p:text', env.pal), 0.7);
+          ctx.font = `500 16px ${WC.FONTS.sans}`;
+          ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+          ctx.fillText(ln.label, x0 - 10, y);
+        }
       }
     },
   });

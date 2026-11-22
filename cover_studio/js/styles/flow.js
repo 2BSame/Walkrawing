@@ -78,7 +78,8 @@
           const vy = fy * p.follow + Math.sin(na) * (1 - p.follow);
           const vl = Math.hypot(vx, vy) || 1;
           x += vx / vl * stepLen; y += vy / vl * stepLen;
-          if (x < -60 || x > 1060 || y < -60 || y > 1060) break;
+          const edge = p.clip ? 0 : -60;   // 칸에 나눠 펼칠 때는 칸 밖으로 나가지 않게
+          if (x < edge || x > 1000 - edge || y < edge || y > 1000 - edge) break;
           ctx.lineTo(x, y);
         }
         ctx.stroke();
