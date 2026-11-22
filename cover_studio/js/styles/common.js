@@ -21,7 +21,7 @@
   WC.VIZ_COMMON = [
     {
       key: 'colorMode', label: '색을 정하는 기준', type: 'select', default: 'segment',
-      options: [['segment', '구간마다 다른 색'], ['cadence', '걸음 빠르기(분당 걸음)'], ['speed', '이동 속도'],
+      options: [['segment', '구간마다 다른 색'], ['part', '기록마다 다른 색'], ['cadence', '걸음 빠르기(분당 걸음)'], ['speed', '이동 속도'],
         ['energy', '걸음 세기'], ['time', '시간 흐름'], ['single', '한 가지 색']],
     },
     { key: 'color', label: '색', type: 'color', default: 'p:ink0', showIf: (p) => p.colorMode === 'single' },
@@ -92,6 +92,28 @@
       };
     }
     if (mode === 'time') return (t) => WC.color.gradient(ink, t / Math.max(data.duration, 1));
+    // 기록마다 한 색(하루에 이어 붙인 기록이 여럿일 때 data.parts). 기록 사이 틈은 앞 기록 색.
+    if (mode === 'part') {
+      const parts = data.parts || [{ start: 0, end: data.duration }];
+      // 기록끼리 잘 구분되게 팔레트에서 서로 가장 다른 색을 차례로 고른다(가운데 라벨 색은 피함)
+      const dist = (a, b) => { const A = WC.color.hexToRgb(a), B = WC.color.hexToRgb(b); return Math.hypot(A[0] - B[0], A[1] - B[1], A[2] - B[2]); };
+      const avoid = p.label && p.labelColor ? [WC.color.resolve(p.labelColor, pal)] : [];
+      const picked = [ink[0]];
+      while (picked.length < Math.min(parts.length, ink.length)) {
+        let best = null, bestD = -1;
+        for (const c of ink) {
+          if (picked.includes(c)) continue;
+          const d = Math.min(...picked.concat(avoid).map((x) => dist(c, x)));
+          if (d > bestD) { bestD = d; best = c; }
+        }
+        picked.push(best);
+      }
+      return (t) => {
+        let i = 0;
+        while (i < parts.length - 1 && t >= parts[i + 1].start) i++;
+        return picked[i % picked.length];
+      };
+    }
     return (t) => WC.color.gradient(ink, WC.normAt(data, mode, t));
   };
 

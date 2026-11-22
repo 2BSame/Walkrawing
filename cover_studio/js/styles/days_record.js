@@ -1,4 +1,4 @@
-/* 주간·월간 스타일: 레코드 — 하루가 홈 한 띠. 바깥 띠가 첫날, 안쪽으로 갈수록 뒷날. 걷지 않은 날은 가는 빈 원. */
+/* 주간·월간 스타일: 레코드 — 하루가 홈 한 띠(그날 변화가 가장 큰 기록 하나, period.mostVaried). 바깥 띠가 첫날, 안쪽으로 갈수록 뒷날. 걷지 않은 날은 가는 빈 원. */
 (function (WC) {
   'use strict';
 
@@ -26,7 +26,9 @@
           ctx.beginPath(); ctx.arc(500, 500, rb, 0, Math.PI * 2); ctx.stroke();
           return;
         }
-        const W = WC.days.wave(s);
+        // 그날 변화가 가장 큰 기록 하나의 걸음 흔들림만 감는다
+        const pick = WC.period.mostVaried(s.records);
+        const W = { v: pick.wave.v, T: Math.max(1, pick.wave.v.length / pick.wave.fs) };
         const turns = Math.round(WC.clamp(W.T / 150, 1, P.kind === 'week' ? 5 : 2));
         const N = turns * 720, amp = band * 0.2 * p.amp;
         ctx.strokeStyle = WC.days.dayColor(P, i, env, p.colorBy);

@@ -188,5 +188,21 @@
     }).sort((a, b) => ((b.records[0].startEpoch || 0) - (a.records[0].startEpoch || 0)));
   }
 
-  WC.period = { dayKey, anchorOf, build, options, weekday, addDays, WD, md, mergeDay, days, geoOffset };
+  // ---------------------------------------------------------------- 변화가 가장 큰 걸음
+  // 레코드 디자인은 하루 중 변화가 가장 큰 기록 하나만 쓴다(2026-11-22 사용자 지시).
+  // 변화 = 걷는 동안 분당 걸음이 얼마나 바뀌었나(변동계수) + 걸음 세기가 얼마나 바뀌었나(표준편차).
+  // 멈춘 초(값 0)는 빼고 잰다. 걷기·뛰기가 섞였거나 빠르기가 자주 바뀐 기록이 뽑힌다.
+  function variation(d) {
+    const cad = d.series.cadence.filter((v) => v > 0), en = d.series.energy.filter((v, i) => d.series.cadence[i] > 0);
+    if (cad.length < 10) return 0;
+    const m = WC.dsp.mean(cad);
+    return WC.dsp.std(cad) / Math.max(1, m) + WC.dsp.std(en);
+  }
+  function mostVaried(records) {
+    let best = null, bestV = -1;
+    for (const d of records) { const v = variation(d); if (v > bestV) { bestV = v; best = d; } }
+    return best;
+  }
+
+  WC.period = { dayKey, anchorOf, build, options, weekday, addDays, WD, md, mergeDay, days, geoOffset, variation, mostVaried };
 })(window.WC = window.WC || {});

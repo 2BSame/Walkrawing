@@ -97,14 +97,19 @@
       },
     },
     {
-      id: 'record', name: '레코드', desc: '하루 걸음 전체를 레코드 홈처럼', descDays: '하루가 홈 한 띠, 바깥이 첫날',
+      id: 'record', name: '레코드', desc: '그날 변화가 가장 큰 걸음을 레코드 홈처럼', descDays: '하루가 홈 한 띠(그날 변화가 가장 큰 걸음), 바깥이 첫날',
       build(c) {
         const b = bottomBlock(Object.assign({}, c, { hasTitle: false }), { bottom: 60, titleSize: 0 });  // 제목은 위쪽
-        const turns = c.data ? Math.round(WC.clamp(c.data.duration / 30, 8, 48)) : 30;
+        // 하루 중 변화가 가장 큰 기록 하나만 감는다(기록이 하나면 그 기록)
+        const pick = c.parts.length > 1 ? WC.period.mostVaried(c.parts) : null;
+        const src = pick || c.data;
+        // 한 바퀴 ≈ 55초(30초 → 40초 → 55초: 홈이 촘촘하다는 사용자 의견, 2026-11-22)
+        const turns = src ? Math.round(WC.clamp(src.duration / 55, 6, 24)) : 16;
         const top = c.hasTitle ? 130 : 50;
+        const disc = viz('record-disc', 'record', { turns, outer: 0.42, inner: 0.15, colorMode: 'segment' }, fitInto(top, b.artBottom, 880));
+        if (pick) { disc.recordId = pick.id; disc.id = `record-disc-${pick.id}`; }
         const L = [bg('record-bg', { mode: 'solid' }),
-          c.P ? days('record-days', 'days_record', {}, fitInto(top, b.artBottom, 880))
-            : viz('record-disc', 'record', { turns, outer: 0.42, inner: 0.15, colorMode: 'segment' }, fitInto(top, b.artBottom, 880))];
+          c.P ? days('record-days', 'days_record', {}, fitInto(top, b.artBottom, 880)) : disc];
         if (c.hasTitle) L.push(title('record-title', { size: 46, weight: 700, maxWidth: 880 }, 60, 75));
         if (c.statRows) L.push(stats('record-stats', c.keys, { align: 'center' }, 500, b.statsY));
         return { layers: L, effects: { grain: 0.12, vignette: 0.25 } };
