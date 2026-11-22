@@ -112,8 +112,8 @@ def write_json(path, obj):
 
 
 def new_album(req):
-    scope, target, genre, demo = req["scope"], req["target"], req.get("genre", "pop"), bool(req.get("demo"))
-    if scope not in ("day", "week", "month") or genre not in ("pop", "lofi", "jazz"):
+    scope, target, genre, demo = req["scope"], req["target"], req.get("genre", "random"), bool(req.get("demo"))
+    if scope not in ("day", "week", "month") or genre not in ("random", "pop", "lofi", "jazz"):
         raise ValueError("scope/genre가 맞지 않습니다")
     aid = datetime.now().strftime("%Y%m%d-%H%M%S") + f"-{scope}-{re.sub(r'[^0-9A-Za-z-]', '', target)}-{genre}"
     adir = os.path.join(LIBRARY, aid)

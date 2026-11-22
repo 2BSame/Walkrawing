@@ -5,11 +5,15 @@
   월간 앨범: 01 월간 테마(1주차~ = 곡의 흐름) + 주차마다 한 곡
 곡 만들기는 music(작곡 엔진)과 period_music(기간 묶기)을 그대로 쓴다.
 
-  python make_album.py --album-dir library/<id> --scope week --target 2026-W47 --genre pop [--demo]
+장르: pop · lofi · jazz 하나를 고르면 모든 곡이 그 장르다.
+      random 이면 곡마다 셋 중 하나를 랜덤으로 고르되 pop은 최소 2곡이다(곡이 2개 이하면 모두 pop).
+
+  python make_album.py --album-dir library/<id> --scope week --target 2026-W47 --genre random [--genre-seed 42] [--demo]
 """
 import argparse
 import json
 import os
+import random
 import sys
 import traceback
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -25,6 +29,28 @@ from periodmusic import collect, periods as P, works  # noqa: E402
 SOURCES = [os.path.join(ROOT, "music", "data")]
 DEMO = os.path.join(PERIOD, "demo_data")
 MONTHS = "1월 2월 3월 4월 5월 6월 7월 8월 9월 10월 11월 12월".split()
+GENRES = ("pop", "lofi", "jazz")
+MIN_POP = 2                                               # 랜덤일 때 pop 최소 곡 수
+
+
+def random_genres(n, rng):
+    """곡 n개의 장르를 랜덤으로 고른다. 먼저 셋 중 아무거나 뽑고, 랜덤 자리 MIN_POP곳을 pop으로 바꾼다."""
+    out = [rng.choice(GENRES) for _ in range(n)]
+    for i in rng.sample(range(n), min(MIN_POP, n)):
+        out[i] = "pop"
+    return out
+
+
+def assign_genres(jobs, rng):
+    """곡 순서대로 랜덤 장르를 붙이고, 파일 이름 끝의 장르(…_pop)와 mid 경로도 맞춘다."""
+    jobs = sorted(jobs, key=lambda j: j["order"])
+    for j, g in zip(jobs, random_genres(len(jobs), rng)):
+        old = "_" + j["genre"]
+        if not j["name"].endswith(old):
+            raise RuntimeError(f"곡 이름에 장르가 없습니다: {j['name']}")
+        j["name"] = j["name"][: -len(old)] + "_" + g
+        j["mid"] = os.path.join(os.path.dirname(j["mid"]), j["name"] + ".mid")
+        j["genre"] = g
 
 
 def save(adir, album):
@@ -114,7 +140,8 @@ def main():
     ap.add_argument("--album-dir", required=True)
     ap.add_argument("--scope", required=True, choices=["day", "week", "month"])
     ap.add_argument("--target", required=True)
-    ap.add_argument("--genre", default="pop")
+    ap.add_argument("--genre", default="random", choices=("random",) + GENRES)
+    ap.add_argument("--genre-seed", type=int, default=None, help="랜덤 장르를 다시 똑같이 뽑을 때")
     ap.add_argument("--demo", action="store_true")
     ap.add_argument("--workers", type=int, default=3)
     a = ap.parse_args()
@@ -122,15 +149,19 @@ def main():
     album = json.load(open(os.path.join(adir, "album.json"), encoding="utf-8"))
     try:
         recs = collect.load_all(SOURCES + ([DEMO] if a.demo else []), os.path.join(PERIOD, "cache"))
-        title, detail, jobs = plan(a.scope, a.target, a.genre, adir, recs)
+        title, detail, jobs = plan(a.scope, a.target, "pop" if a.genre == "random" else a.genre, adir, recs)
         if not jobs or detail["steps"] < 10:
             raise RuntimeError("이 기간에는 걸은 기록이 없습니다")
+        if a.genre == "random":
+            seed = a.genre_seed if a.genre_seed is not None else random.SystemRandom().randrange(1 << 30)
+            assign_genres(jobs, random.Random(seed))
+            album["genre_seed"] = seed
         album.update(title=title, detail=detail, status="making", total=len(jobs), done=0,
                      started=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                      tracks=[{"order": j["order"], "title": j["title"], "what": j["what"], "slot": j["slot"],
-                              "status": "waiting"} for j in sorted(jobs, key=lambda j: j["order"])])
+                              "genre": j["genre"], "status": "waiting"} for j in sorted(jobs, key=lambda j: j["order"])])
         save(adir, album)
-        print(f"[앨범] {title}: 곡 {len(jobs)}개", flush=True)
+        print(f"[앨범] {title}: 곡 {len(jobs)}개 · 장르 {' '.join(t['genre'] for t in album['tracks'])}", flush=True)
         with ProcessPoolExecutor(max_workers=max(1, a.workers)) as ex:
             futs = {ex.submit(works.run_job, j, True): j for j in jobs}
             for f in as_completed(futs):

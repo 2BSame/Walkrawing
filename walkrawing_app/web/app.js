@@ -11,9 +11,13 @@
     week: '월요일부터 일요일까지가 곡의 흐름인 주간 테마곡과, 걸은 요일마다 한 곡씩 만듭니다. 모두 같은 조라 한 장의 앨범처럼 이어집니다.',
     month: '1주차부터가 곡의 흐름인 월간 테마곡과, 주차마다 한 곡씩 만듭니다.',
   };
+  const GENRE_HINT = {
+    random: '곡마다 pop · lofi · jazz 중 하나를 랜덤으로 고릅니다. pop은 최소 2곡입니다.',
+    pop: '모든 곡을 pop으로 만듭니다.', lofi: '모든 곡을 lofi로 만듭니다.', jazz: '모든 곡을 jazz로 만듭니다.',
+  };
   const COVER_SEL_KEY = 'walkrawing-cover/sel/v2';
   const state = {
-    view: 'make', scope: 'day', target: null, genre: 'pop', demo: false, sources: {},
+    view: 'make', scope: 'day', target: null, genre: 'random', demo: false, sources: {},
     albums: [], album: null, coverAlbum: null, coverReady: false,
     queue: [], idx: -1, playingAlbum: null,
   };
@@ -64,7 +68,15 @@
     return el('div', { class: 'art-ph', style: `background:linear-gradient(135deg,hsl(${h},60%,42%),hsl(${(h + 60) % 360},55%,22%))`, text: a.title });
   }
   const coverUrl = (a) => (a && a.cover ? `/library/${a.id}/${a.cover}` : null);
-  const albumKind = (a) => `${SCOPES[a.scope]} 앨범 · ${a.genre}${a.demo ? ' · 가짜 기록' : ''}`;
+  // 장르: 랜덤이면 곡마다 고른 장르를 세어서 "랜덤(pop 3 · lofi 2 · jazz 2)"
+  function genreText(a) {
+    if (a.genre !== 'random') return a.genre;
+    const n = {};
+    for (const t of a.tracks || []) if (t.genre) n[t.genre] = (n[t.genre] || 0) + 1;
+    const parts = ['pop', 'lofi', 'jazz'].filter((g) => n[g]).map((g) => `${g} ${n[g]}`);
+    return parts.length ? `랜덤(${parts.join(' · ')})` : '랜덤';
+  }
+  const albumKind = (a) => `${SCOPES[a.scope]} 앨범 · ${genreText(a)}${a.demo ? ' · 가짜 기록' : ''}`;
 
   // ---------------------------------------------------------------- 곡 만들기
   async function loadSources() {
@@ -101,7 +113,7 @@
       const a = await api('/api/albums', { method: 'POST', body: JSON.stringify({ scope: state.scope, target: state.target, genre: state.genre, demo: state.demo || !!src.demo, title: src.title }) });
       a.anchor = src.anchor;
       state.albums.unshift(a);
-      toast(`곡을 만들기 시작했습니다(${SCOPES[a.scope]} · ${a.genre}). 그동안 앨범표지를 고르세요.`);
+      toast(`곡을 만들기 시작했습니다(${SCOPES[a.scope]} · ${genreText(a)}). 그동안 앨범표지를 고르세요.`);
       openCoverEditor(a);
       poll();
     } catch (e) { toast('시작하지 못했습니다: ' + e.message); }
@@ -263,7 +275,7 @@
       const playing = state.playingAlbum === a.id && state.queue[state.idx] && state.queue[state.idx].order === t.order;
       ol.append(el('li', { class: (ok ? '' : 'wait') + (playing ? ' on' : ''), onclick: () => ok && playAlbum(a, t.order) }, [
         el('span', { class: 'no', text: playing ? '♪' : String(t.order) }),
-        el('div', {}, [el('div', { class: 'tt', text: t.title }), el('div', { class: 'ts', text: ok ? `${t.genre} ${t.form || ''} · ${t.key} · ${t.bpm}→${t.bpm_peak} BPM · ${t.progression}` : t.status === 'failed' ? `만들지 못함: ${t.error || ''}` : '만드는 중…' })]),
+        el('div', {}, [el('div', { class: 'tt', text: t.title }), el('div', { class: 'ts', text: ok ? `${t.genre} ${t.form || ''} · ${t.key} · ${t.bpm}→${t.bpm_peak} BPM · ${t.progression}` : t.status === 'failed' ? `만들지 못함: ${t.error || ''}` : `${t.genre ? `${t.genre} · ` : ''}만드는 중…` })]),
         el('span', { class: 'ts', text: t.what || '' }),
         el('span', { class: 'tm', text: ok ? fmt.t(t.seconds) : '' }),
       ]));
@@ -425,7 +437,9 @@
     $('genreChips').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
       state.genre = b.dataset.genre;
       $('genreChips').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+      $('genreHint').textContent = GENRE_HINT[state.genre];
     }));
+    $('genreHint').textContent = GENRE_HINT[state.genre];
     $('demoToggle').addEventListener('change', (e) => { state.demo = e.target.checked; state.target = null; loadSources(); });
     $('btnMake').addEventListener('click', makeAlbum);
     $('btnCoverOk').addEventListener('click', confirmCover);

@@ -28,10 +28,14 @@
       <label class="demo-toggle"><input type="checkbox" id="demoToggle"> 시험용 가짜 기록(한 달)도 보기</label>
       <div class="cards" id="sourceCards"></div>
       <div class="make-bar">
-        <div class="chips" id="genreChips">
-          <button data-genre="pop" class="on">pop</button>
-          <button data-genre="lofi">lofi</button>
-          <button data-genre="jazz">jazz</button>
+        <div class="genre-pick">
+          <div class="chips" id="genreChips">
+            <button data-genre="random" class="on" title="곡마다 pop·lofi·jazz 중 하나를 랜덤으로, pop은 최소 2곡">랜덤</button>
+            <button data-genre="pop">pop</button>
+            <button data-genre="lofi">lofi</button>
+            <button data-genre="jazz">jazz</button>
+          </div>
+          <span class="genre-hint" id="genreHint"></span>
         </div>
         <button class="primary" id="btnMake" disabled>곡 만들기</button>
       </div>

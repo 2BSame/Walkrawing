@@ -18,10 +18,11 @@
 
 ## 흐름
 
-1. **곡 만들기**: 하루 · 주간 · 월간 가운데 하나를 고른다. 기록이 있는 날·주·달이 카드로 나온다. 카드와 장르(pop·lofi·jazz)를 고르고 `곡 만들기`를 누른다.
+1. **곡 만들기**: 하루 · 주간 · 월간 가운데 하나를 고른다. 기록이 있는 날·주·달이 카드로 나온다. 카드와 장르를 고르고 `곡 만들기`를 누른다.
    - 하루: 그날 전체 1곡, 기록이 여럿이면 기록마다 1곡씩 더
    - 주간: 주간 테마곡(월~일이 곡의 흐름) + 걸은 요일마다 1곡
    - 월간: 월간 테마곡(1주차~가 곡의 흐름) + 주차마다 1곡
+   - 장르: 기본은 **랜덤**이다. 곡마다 pop · lofi · jazz 중 하나를 고르되 **pop은 최소 2곡**이다. 곡이 2개 이하면 모두 pop이다. 고른 장르는 `album.json`의 곡마다 `genre`에 남고, 다시 똑같이 뽑으려면 `genre_seed`를 `make_album.py --genre-seed`에 넘긴다. pop · lofi · jazz를 고르면 모든 곡이 그 장르다.
 2. **표지 편집**: 곡은 뒤에서 만들어지고, 화면은 바로 표지 편집으로 넘어간다. 그 기간의 기록이 cover_studio에 미리 들어가 있다. 디자인·색·제목을 고르고 `이 표지로 확정`을 누른다. 진행 막대에서 곡이 몇 개 끝났는지 볼 수 있다.
 3. **보관함**: 만든 앨범이 표지와 함께 모인다. 곡이 다 만들어지면 알림이 뜬다.
 4. **듣기**: 아래쪽 플레이어로 재생하고, 앨범 전체를 차례로 들을 수 있다. 플레이어 왼쪽을 누르면 크게 보기 화면으로 간다.
@@ -38,7 +39,7 @@ cd period_music; ..\.venv\Scripts\python.exe period.py --make-demo
 | 파일 | 하는 일 |
 | --- | --- |
 | `server.py` | 웹 서버(파이썬 기본 모듈만 씀). 화면·cover_studio·기록 zip·만든 곡을 내주고, 앨범 만들기·표지 저장·지우기 API를 둔다. 곡은 `make_album.py`를 따로 띄워서 만든다 |
-| `make_album.py` | 앨범 하나의 곡을 만든다. 기간을 묶고(period_music), 곡을 만들고(music), 끝난 곡마다 `album.json`에 진행 상황을 적는다 |
+| `make_album.py` | 앨범 하나의 곡을 만든다. 기간을 묶고(period_music), 곡마다 장르를 정하고(랜덤이면 `random_genres`), 곡을 만들고(music), 끝난 곡마다 `album.json`에 진행 상황을 적는다 |
 | `web/index.html`, `web/app.css`, `web/app.js` | 화면. 곡 만들기 · 표지 편집 · 보관함 · 앨범 · 지금 재생 중 · 플레이어 |
 | `library/<앨범>/` | 만든 앨범(저장소에 올리지 않음). `album.json`(정보·진행), `*.mp3`, `*.mid`, `cover_*.jpg`, `make.log` |
 
@@ -48,7 +49,7 @@ cd period_music; ..\.venv\Scripts\python.exe period.py --make-demo
 | --- | --- |
 | `GET /api/sources?demo=0\|1` | 기록 목록과 하루·주간·월간 카드 |
 | `GET /api/albums`, `GET /api/albums/<id>` | 보관함 목록, 앨범 하나 |
-| `POST /api/albums` `{scope, target, genre, demo}` | 앨범 만들기 시작 |
+| `POST /api/albums` `{scope, target, genre, demo}` | 앨범 만들기 시작(genre = `random`(기본) · `pop` · `lofi` · `jazz`) |
 | `POST /api/albums/<id>/cover` `{image, title, sel}` | 표지 저장(JPEG data URL) |
 | `DELETE /api/albums/<id>` | 앨범 지우기 |
 
