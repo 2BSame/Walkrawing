@@ -238,4 +238,10 @@
   });
 
   WC.days.packLayout = getLayout;   // 콘솔에서 배치 살펴보기용
+
+  // 하루 모드용: 기록 여러 개를 기간 묶음 모양으로(기록 하나 = 한 칸 → 기록마다 다른 색)
+  WC.days.packPeriod = (records) => (records.length ? {
+    kind: 'day',
+    slots: records.map((d) => ({ key: String(d.id), records: [d], stats: { steps: (d.stats && d.stats.steps) || 0 } })),
+  } : null);
 })(window.WC = window.WC || {});

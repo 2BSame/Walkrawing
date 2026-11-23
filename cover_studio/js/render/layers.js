@@ -90,9 +90,12 @@
   // ---------------------------------------------------------------- 주간·월간 그림
   function renderDays(ctx, L, env) {
     const st = WC.dayStyles[L.style];
-    if (!st || !env.period) return;
+    // 하루 모드에서도 쓸 수 있게: params.recordIds가 있으면 그 기록들로 기간 묶음을 대신 만든다(days_pack.js)
+    const P = env.period || (L.params && L.params.recordIds && env.records && WC.days.packPeriod
+      ? WC.days.packPeriod(L.params.recordIds.map((id) => env.records.get(id)).filter(Boolean)) : null);
+    if (!st || !P) return;
     ctx.save();
-    st.draw(ctx, env.period, Object.assign(WC.defaultDayParams(L.style), L.params), env);
+    st.draw(ctx, P, Object.assign(WC.defaultDayParams(L.style), L.params), env);
     ctx.restore();
   }
 

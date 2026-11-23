@@ -87,7 +87,8 @@
           // 주간·월간: 칸을 나누지 않고 날마다 걸은 길 모양을 빈 곳에 끼워 채운다(days_pack.js)
           L.push(days('poster-pack', 'days_pack', { frame: [60, 50, 940, b.artBottom] }, tf(500, 500)));
         } else if (c.parts.length > 1) {
-          L.push(...spread('poster', 'route', (cell) => ({ width: 10, echo: cell > 300 ? 4 : 2, echoGap: 11, echoFade: 0.6, marks: 'ends', margin: 0.07 }), c.parts, 40, b.artBottom));
+          // 하루에 기록이 여럿: 떨어뜨려 펼치지 않고 서로 맞물려 가까이 붙인다(days_pack, 기록마다 색, 2026-11-23 사용자 지시)
+          L.push(days('poster-pack-day', 'days_pack', { frame: [60, 50, 940, b.artBottom], recordIds: c.parts.map((d) => d.id) }, tf(500, 500)));
         } else {
           L.push(viz('poster-route', 'route', { width: 10, echo: 4, echoGap: 11, echoFade: 0.6, marks: 'ends', margin: 0.14 }, fitInto(40, b.artBottom, 740)));
         }
