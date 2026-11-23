@@ -1,6 +1,6 @@
 # music: 걸음 데이터 작곡 프로그램
 
-Sensor Logger로 기록한 걸음 데이터(가속도·위치·만보기)를 읽어서 곡을 만든다. 장르는 lofi·jazz·pop이고, 결과는 MIDI·MP3·DAW용 파일이다.
+Sensor Logger로 기록한 걸음 데이터(가속도·위치·만보기)를 읽어서 곡을 만든다. 장르는 lofi·jazz·pop과 새 장르 다섯 가지(앰비언트 피아노·밤 시티팝·보사노바·드럼앤베이스·풍악)이고, 결과는 MIDI·MP3·DAW용 파일이다.
 이 폴더에 지금까지 한 작업이 모두 들어 있다. 코드, 데이터, 결과 곡, 사운드폰트·FluidSynth, 분석 도구, 문서다.
 자세한 음악 규칙과 변경 기록은 [걸음 데이터 작곡 프로젝트 가이드라인.md](걸음%20데이터%20작곡%20프로젝트%20가이드라인.md)에 있다.
 
@@ -44,12 +44,37 @@ Sensor Logger로 기록한 걸음 데이터(가속도·위치·만보기)를 읽
 
 | 옵션 | 뜻 |
 | --- | --- |
-| `--genre lofi\|jazz\|pop\|all` | 장르 |
+| `--genre lofi\|jazz\|pop\|ambient\|citypop\|bossa\|dnb\|pungak\|all` | 장르(새 장르 5개는 아래 '새 장르') |
+| `--form fixed` | 새 장르: 파트 고정 구성(파트 하나 = 8마디 = 걸음 400개). 빼면 시간 흐름 구성 |
 | `--form auto\|basic\|sabi\|jpop\|rock\|all` | pop 곡 구성 |
 | `--intro auto\|normal\|sabi\|drums\|guitar\|piano` | pop 시작 방식. auto는 처음부터 달린 기록이면 전원이 한 번에, 아니면 드럼·기타·피아노 중 랜덤이다. |
 | `--intro-seed N` | pop 시작(시작 방식과 시작 진행)을 같은 것으로 다시 만든다. 실행할 때 `[시작:pop] ... 시드 N` 줄로 나온다. |
 | `--daw` | DAW용 파일(트랙별 MIDI·WAV 스템·섹션 마커·README)을 함께 만든다. |
 | `--audio mp3\|wav\|none` | 소리 파일 형식. none이면 MIDI만 만든다. |
+
+
+## 새 장르 (2026-11-22, `walkmusic/newgenres/`)
+
+`genre_lab/`에서 들어 보며 만든 장르를 엔진에 넣었다. `compose()`와 `render_audio()`가 장르 이름을 보고 `newgenres/engine.py`로 넘기므로 `walk_music.py`·`period_music`·곡 만들기 앱에서 똑같이 쓴다.
+
+| 장르 | 이름 | 특징 |
+| --- | --- | --- |
+| `ambient` | 앰비언트 피아노 | 드럼 없이 피아노·패드. 걸음 빠르기 = 아르페지오 촘촘함 |
+| `citypop` | 밤 시티팝 | 누디스코·프렌치 하우스 그루브(필터 그루브 → 본 구간 ↔ 브레이크다운) + 걸음 데이터로 만든 도시 소음(발소리·구핸드폰 버튼음으로 걸음 수·시각 누르기·수다·횡단보도·경적) |
+| `bossa` | 보사노바 | 나일론 기타·플루트, 림샷 |
+| `dnb` | 드럼앤베이스 | 뛴 구간 = 풀 브레이크비트, 걸은 구간 = 하프타임 |
+| `pungak` | 풍악 | 평소 = 시나위(가야금·거문고·해금·피리 + 장구·징), 고조 = 풍물(꽹과리·징·장구·북 + 태평소), 풀이 = 산조(독주 + 장구). 국립국악원 녹음으로 연주 |
+
+```powershell
+..\.venv\Scripts\python.exe walk_music.py --dir data/548-2-2026-11-17_01-11-30.zip --genre pungak
+..\.venv\Scripts\python.exe walk_music.py --dir data/548-2-2026-11-17_01-11-30.zip --genre citypop --form fixed
+```
+
+- **풍악 음원**: 국립국악원 '국악 디지털 음원'(공공누리 제1유형). 곡을 공개할 때는 **"음원 출처: 국립국악원 국악 디지털 음원"**을 밝힌다.
+  - 음원은 저장소에 없다(약 1.8GB). `..\.venv\Scripts\python.exe tools\fetch_gugak.py`로 `tools/gugak/`에 받는다. 받을 목록은 `tools/gugak_manifest.json`이다.
+  - 음원이 없으면 사운드폰트와 합성음으로 대신 연주한다.
+- 장르별 규칙, 사용자가 정한 것(장구 구음, 5초 룰, 피리·태평소 중반부터, 태평소 가이드 등)과 근거는 [genre_lab/README.md](../genre_lab/README.md)에 있다.
+- 파일: `newgenres/walk.py`(구간 → 4마디 프레이즈·편곡 단계), `styles.py`(장르 규칙), `theory.py`, `song.py`(MIDI·소리 섞기), `city.py`(도시 소음), `korean.py`(사물놀이), `sampler.py`(국악 녹음 샘플러), `engine.py`(엔진 입구)
 
 ## 무엇을 고치려면 어느 파일을 여나
 

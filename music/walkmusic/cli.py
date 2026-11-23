@@ -20,6 +20,7 @@ from .summary import build_summaries
 from .progressions import choose_progression, seed_from_day
 from .genres import GENRES
 from .forms import FORMS, INTRO_KINDS
+from .newgenres.engine import NEW_GENRES
 from .structure import pick_style
 from .composer import compose
 from .render import render_audio
@@ -127,12 +128,16 @@ def run(data, out_dir, seed=None, check_only=False, true_steps=None, true_dist=N
     print(f"[선택] 스타일={style}, 후보={top3}, 선택={prog['name']} {prog['chords']}")
 
     # 6) 작곡
-    genres = [g for g in GENRES] if genre == "all" else [genre]
+    genres = list(GENRES) + list(NEW_GENRES) if genre == "all" else [genre]
     saved = ["summary.json", "steps.png"]
     songs = {}
     jobs = []                                                  # (장르, 곡 구성) 조합
     for g in genres:
-        forms = list(FORMS) if (form == "all" and GENRES[g].get("forms")) else [form]
+        forms = list(FORMS) if (form == "all" and GENRES.get(g, {}).get("forms")) else [form]
+        if g in NEW_GENRES:                                    # 새 장르의 구성: 시간 흐름 / 파트 고정(fixed)만
+            forms = ["fixed" if form == "fixed" else "auto"]
+        elif form == "fixed":
+            forms = ["auto"]
         jobs += [(g, f) for f in forms]
     for g, f in jobs:
         multi_g, multi_f = len(genres) > 1, sum(1 for x, _ in jobs if x == g) > 1
@@ -157,7 +162,7 @@ def run(data, out_dir, seed=None, check_only=False, true_steps=None, true_dist=N
         if audio:
             for p in render_audio(mid_path, mp3=(audio != "wav"), keep_wav=(audio == "wav"), genre=g):
                 saved.append(os.path.basename(p))
-        if daw:
+        if daw and g not in NEW_GENRES:
             d_dir = os.path.join(out_dir, "daw" + ("" if name == "song" else "_" + name[len("song_"):]))
             export_daw(mid_path, s_, d_dir, g)
             saved.append(os.path.basename(d_dir) + "/")
@@ -221,11 +226,12 @@ def main():
     ap.add_argument("--audio", choices=["mp3", "wav", "none"], default="mp3",
                     help="곡을 소리 파일로도 저장 (기본 mp3, tools/에 FluidSynth와 .sf2 필요)")
     ap.add_argument("--render", nargs="+", metavar="MID", help="이미 있는 .mid 파일을 MP3/WAV로 변환만 함")
-    ap.add_argument("--genre", choices=list(GENRES) + ["all"], default="lofi",
-                    help="곡 장르: lofi(기본), jazz, pop, all(세 가지 모두 만들어 비교)")
-    ap.add_argument("--form", choices=["auto"] + list(FORMS) + ["all"], default="auto",
+    ap.add_argument("--genre", choices=list(GENRES) + list(NEW_GENRES) + ["all"], default="lofi",
+                    help="곡 장르: lofi(기본), jazz, pop, ambient(앰비언트 피아노), citypop(밤 시티팝), bossa(보사노바), dnb(드럼앤베이스), pungak(풍악), all(모두 만들어 비교)")
+    ap.add_argument("--form", choices=["auto"] + list(FORMS) + ["all", "fixed"], default="auto",
                     help="pop 곡 구성: auto(걸음 데이터로 고름), basic(기본), sabi(サビ 시작), "
-                         "jpop(J-pop 정석: C메로·転調), rock(록·애니송형: 기타 솔로·転調), all(전부 만들어 비교)")
+                         "jpop(J-pop 정석: C메로·転調), rock(록·애니송형: 기타 솔로·転調), all(전부 만들어 비교), "
+                         "fixed(새 장르: 파트 하나 = 8마디 = 걸음 400개)")
     ap.add_argument("--intro", choices=["auto"] + list(INTRO_KINDS), default="auto",
                     help="pop 시작 방식: auto(처음부터 달린 기록만 sabi, 나머지는 drums/guitar/piano 랜덤), "
                          "normal(화음 -> 하이햇), sabi(サビ 시작, 전원이 한 번에), drums(드럼 -> 기타 -> 전원), "

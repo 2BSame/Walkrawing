@@ -1,0 +1,67 @@
+{
+ "source": "국립국악원 국악 디지털 음원(단음) https://www.gugak.go.kr/digitaleum/front/monotone/list.do",
+ "license": "공공누리 제1유형(출처표시): 출처를 밝히면 상업적 이용·변경 가능",
+ "credit": "음원 출처: 국립국악원 국악 디지털 음원",
+ "download_form": {"사용목적": "상업용", "용도": "음악 제작", "기관명": "개인", "date": "2026-11-22"},
+ "instruments": [
+  {"name": "장구", "key": "janggu", "files": [
+   {"id": "2282", "f": "Janggu_1_1.wav", "label": "덩 강"}, {"id": "2283", "f": "Janggu_1_2.wav", "label": "덩 중"}, {"id": "2284", "f": "Janggu_1_3.wav", "label": "덩 약"},
+   {"id": "2285", "f": "Janggu_2_1.wav", "label": "기덕 강"}, {"id": "2286", "f": "Janggu_2_2.wav", "label": "기덕 중"}, {"id": "2287", "f": "Janggu_2_3.wav", "label": "기덕 약"},
+   {"id": "2288", "f": "Janggu_3_1.wav", "label": "쿵 강"}, {"id": "2289", "f": "Janggu_3_2.wav", "label": "쿵 중"}, {"id": "2290", "f": "Janggu_3_3.wav", "label": "쿵 약"},
+   {"id": "2291", "f": "Janggu_4_1.wav", "label": "더러러러 강"}, {"id": "2292", "f": "Janggu_4_2.wav", "label": "더러러러 중"}, {"id": "2293", "f": "Janggu_4_3.wav", "label": "더러러러 약"},
+   {"id": "2294", "f": "Janggu_5_1.wav", "label": "덕 강"}, {"id": "2295", "f": "Janggu_5_2.wav", "label": "덕 중"}, {"id": "2296", "f": "Janggu_5_3.wav", "label": "덕 약"},
+   {"id": "2297", "f": "Janggu_6_1.wav", "label": "더 강"}, {"id": "2298", "f": "Janggu_6_2.wav", "label": "더 중"}, {"id": "2299", "f": "Janggu_6_3.wav", "label": "더 약"}]},
+  {"name": "꽹과리", "key": "kkwaenggwari", "files": [
+   {"id": "2213", "f": "Kkwaenggwari_1_1.wav", "label": "갱 강"}, {"id": "2214", "f": "Kkwaenggwari_1_2.wav", "label": "갱 중"}, {"id": "2215", "f": "Kkwaenggwari_1_3.wav", "label": "갱 약"},
+   {"id": "2216", "f": "Kkwaenggwari_2_1.wav", "label": "지 강"}, {"id": "2217", "f": "Kkwaenggwari_2_2.wav", "label": "지 중"}, {"id": "2218", "f": "Kkwaenggwari_2_3.wav", "label": "지 약"},
+   {"id": "2219", "f": "Kkwaenggwari_3_1.wav", "label": "개-ㅅ 강"}, {"id": "2220", "f": "Kkwaenggwari_3_2.wav", "label": "개-ㅅ 중"}, {"id": "2221", "f": "Kkwaenggwari_3_3.wav", "label": "개-ㅅ 약"},
+   {"id": "2222", "f": "Kkwaenggwari_4_1.wav", "label": "객 강"}, {"id": "2223", "f": "Kkwaenggwari_4_2.wav", "label": "객 중"}, {"id": "2224", "f": "Kkwaenggwari_4_3.wav", "label": "객 약"},
+   {"id": "2225", "f": "Kkwaenggwari_5_1.wav", "label": "갯 강"}, {"id": "2226", "f": "Kkwaenggwari_5_2.wav", "label": "갯 중"}, {"id": "2227", "f": "Kkwaenggwari_5_3.wav", "label": "갯 약"},
+   {"id": "2228", "f": "Kkwaenggwari_6_1.wav", "label": "게르르르 강"}, {"id": "2229", "f": "Kkwaenggwari_6_2.wav", "label": "게르르르 중"}, {"id": "2230", "f": "Kkwaenggwari_6_3.wav", "label": "게르르르 약"},
+   {"id": "2231", "f": "Kkwaenggwari_7_1.wav", "label": "그라갱 강"}, {"id": "2232", "f": "Kkwaenggwari_7_2.wav", "label": "그라갱 중"}, {"id": "2233", "f": "Kkwaenggwari_7_3.wav", "label": "그라갱 약"},
+   {"id": "2235", "f": "Kkwaenggwari_9_1.wav", "label": "지갱 강"}, {"id": "2236", "f": "Kkwaenggwari_9_2.wav", "label": "지갱 중"}, {"id": "2237", "f": "Kkwaenggwari_9_3.wav", "label": "지갱 약"}]},
+  {"name": "징", "key": "jing", "files": [
+   {"id": "2334", "f": "Jing_1.wav", "label": "타격음 강"}, {"id": "2335", "f": "Jing_2.wav", "label": "타격음 약"}]},
+  {"name": "용고(북)", "key": "yonggo", "files": [
+   {"id": "2276", "f": "Yonggo_1.wav", "label": "강"}, {"id": "2277", "f": "Yonggo_2.wav", "label": "중"}, {"id": "2278", "f": "Yonggo_3.wav", "label": "약"}]},
+  {"name": "산조가야금", "key": "sanjo_gayageum", "files": [
+   {"id": "2517", "f": "sanjo_gayageum_sus_loud_03.wav", "label": "기본음계 강"}, {"id": "2518", "f": "sanjo_gayageum_sus_mid_03.wav", "label": "기본음계 중"}, {"id": "2519", "f": "sanjo_gayageum_sus_qui_01.wav", "label": "기본음계 약"},
+   {"id": "2520", "f": "sanjo_gayageum_shallow_nonghyun_loud_08.wav", "label": "얕은농현 강"}, {"id": "2521", "f": "sanjo_gayageum_shallow_nonghyun_mid_07.wav", "label": "얕은농현 중"}, {"id": "2522", "f": "sanjo_gayageum_shallow_nonghyun_qui_07.wav", "label": "얕은농현 약"},
+   {"id": "2523", "f": "sanjo_gayageum_break_nonghyon_loud_22.wav", "label": "꺾기+농현 강"}, {"id": "2524", "f": "sanjo_gayageum_break_nonghyon_mid_21_22.wav", "label": "꺾기+농현 중"}, {"id": "2525", "f": "sanjo_gayageum_break_nonghyon_qui_21.wav", "label": "꺾기+농현 약"},
+   {"id": "2526", "f": "sanjo_gayageum_deep_nonghyun_mid_14.wav", "label": "깊은농현 중"}, {"id": "2527", "f": "sanjo_gayageum_deep_nonghyun_qui_12.wav", "label": "깊은농현 약"},
+   {"id": "2528", "f": "sanjo_gayageum_chosung_loud_19.wav", "label": "추성 강"}, {"id": "2529", "f": "sanjo_gayageum_chosung_mid_18.wav", "label": "추성 중"}, {"id": "2530", "f": "sanjo_gayageum_chosung_qui_16_18.wav", "label": "추성 약"},
+   {"id": "2531", "f": "sanjo_gayageum_eaontuigim_loud_40.wav", "label": "연튕김 강"}, {"id": "2532", "f": "sanjo_gayageum_eaontuigim_mid_39.wav", "label": "연튕김 중"}, {"id": "2533", "f": "sanjo_gayageum_eaontuigim_qui_39.wav", "label": "연튕김 약"},
+   {"id": "2534", "f": "sanjo_gayageum_gullim_loud_24.wav", "label": "굴림 강"}, {"id": "2535", "f": "sanjo_gayageum_gullim_mid_24.wav", "label": "굴림 중"}, {"id": "2536", "f": "sanjo_gayageum_gullim_qui_24.wav", "label": "굴림 약"},
+   {"id": "2537", "f": "sanjo_gayageum_glissando_41.wav", "label": "글리산도"}]},
+  {"name": "정악거문고", "key": "geomungo", "files": [
+   {"id": "2589", "f": "gumungo_D_scale_loud_81.wav", "label": "음계(D) 강"}, {"id": "2590", "f": "gumungo_D_scale_mid_80.wav", "label": "음계(D) 중"}, {"id": "2591", "f": "gumungo_D_scale_qui_79.wav", "label": "음계(D) 약"},
+   {"id": "2592", "f": "gumungo_D_scale_vib_loud_88.wav", "label": "음계+농현(D) 강"}, {"id": "2593", "f": "gumungo_D_scale_vib_mid_87.wav", "label": "음계+농현(D) 중"}, {"id": "2594", "f": "gumungo_D_scale_vib_qui_86.wav", "label": "음계+농현(D) 약"},
+   {"id": "2595", "f": "gumungo_U_scale_loud_02.wav", "label": "음계(U) 강"}, {"id": "2596", "f": "gumungo_U_scale_mid_02.wav", "label": "음계(U) 중"}, {"id": "2597", "f": "gumungo_U_scale_qui_01.wav", "label": "음계(U) 약"},
+   {"id": "2598", "f": "gumungo_U_scale_vib_loud_07.wav", "label": "음계+농현(U) 강"}, {"id": "2599", "f": "gumungo_U_scale_vib_mid_06.wav", "label": "음계+농현(U) 중"}, {"id": "2600", "f": "gumungo_U_scale_vib_qui_05.wav", "label": "음계+농현(U) 약"},
+   {"id": "2601", "f": "gumungo_D_chusung_loud_95.wav", "label": "추성(D) 강"}, {"id": "2602", "f": "gumungo_D_chusung_mid_94.wav", "label": "추성(D) 중"}, {"id": "2603", "f": "gumungo_D_chusung_qui_92.wav", "label": "추성(D) 약"},
+   {"id": "2604", "f": "gumungo_D_junsung_loud_98.wav", "label": "전성(D) 강"}, {"id": "2605", "f": "gumungo_D_junsung_mid_97.wav", "label": "전성(D) 중"}, {"id": "2606", "f": "gumungo_D_junsung_qui_96.wav", "label": "전성(D) 약"},
+   {"id": "2607", "f": "gumungo_U_chusung_loud_16.wav", "label": "추성(U) 강"}, {"id": "2608", "f": "gumungo_U_chusung_mid_15.wav", "label": "추성(U) 중"}, {"id": "2609", "f": "gumungo_U_chusung_qui_14.wav", "label": "추성(U) 약"},
+   {"id": "2610", "f": "gumungo_U_junsung_loud_44.wav", "label": "전성(U) 강"}, {"id": "2611", "f": "gumungo_U_junsung_mid_43.wav", "label": "전성(U) 중"}, {"id": "2612", "f": "gumungo_U_junsung_qui_42.wav", "label": "전성(U) 약"},
+   {"id": "2613", "f": "gumungo_U_teasung_loud_28.wav", "label": "퇴성(U) 강"}, {"id": "2614", "f": "gumungo_U_teasung_mid_27.wav", "label": "퇴성(U) 중"}, {"id": "2615", "f": "gumungo_U_teasung_qui_26.wav", "label": "퇴성(U) 약"},
+   {"id": "2616", "f": "gumungo_U_jachul_75.wav", "label": "자출"}, {"id": "2618", "f": "gumungo_M_sul_munhyun_129.wav", "label": "슬"}]},
+  {"name": "해금", "key": "haegeum", "files": [
+   {"id": "2406", "f": "Haegeum_1.wav", "label": "기본음 중"}, {"id": "2474", "f": "Haegeum_2.wav", "label": "기본음 약"}, {"id": "2482", "f": "Haegeum_10.wav", "label": "기본음 강"},
+   {"id": "2475", "f": "Haegeum_3.wav", "label": "퇴성(황종)"}, {"id": "2476", "f": "Haegeum_4.wav", "label": "요성(황종)"}, {"id": "2477", "f": "Haegeum_5.wav", "label": "농현 강"},
+   {"id": "2478", "f": "Haegeum_6.wav", "label": "더름표(황종)"}, {"id": "2479", "f": "Haegeum_7.wav", "label": "요성(중려)"}, {"id": "2480", "f": "Haegeum_8.wav", "label": "겹요성(중려)"},
+   {"id": "2481", "f": "Haegeum_9.wav", "label": "푸는농현(임종)"}, {"id": "2493", "f": "Haegeum_11.wav", "label": "추성(황종)"}, {"id": "2494", "f": "Haegeum_12.wav", "label": "농현 약"},
+   {"id": "2495", "f": "Haegeum_13.wav", "label": "농현 중"}, {"id": "2497", "f": "Haegeum_14.wav", "label": "(남려)"}, {"id": "2499", "f": "Haegeum_15.wav", "label": "요성(무역)"},
+   {"id": "2500", "f": "Haegeum_16.wav", "label": "겹요성(황종)"}, {"id": "2501", "f": "Haegeum_17.wav", "label": "겹요성(무역)"}, {"id": "2502", "f": "Haegeum_18.wav", "label": "잉어질(임종-황종)"}]},
+  {"name": "태평소", "key": "taepyeongso", "files": [
+   {"id": "2669", "f": "태평소_강세별음계_강.wav", "label": "기본음 강"}, {"id": "2670", "f": "태평소_강세별음계_중.wav", "label": "기본음 약"},
+   {"id": "2671", "f": "태평소_정악농음_강.wav", "label": "정악농음 강"}, {"id": "2672", "f": "태평소_정악농음_중.wav", "label": "정악농음 약"},
+   {"id": "2673", "f": "태평소_민속악농음_강.wav", "label": "민속악농음 강"}, {"id": "2674", "f": "태평소_민속악농음_중.wav", "label": "민속악농음 약"},
+   {"id": "2676", "f": "태평소_퇴성.wav", "label": "퇴성"}, {"id": "2677", "f": "태평소_스타카토.wav", "label": "스타카토"}, {"id": "2680", "f": "태평소_시루.wav", "label": "시루"},
+   {"id": "2675", "f": "태평소_추성.wav", "label": "추성"}, {"id": "2678", "f": "태평소_더름.wav", "label": "더름"}, {"id": "2679", "f": "태평소_더름+농음.wav", "label": "더름+요성"}]},
+  {"name": "향피리", "key": "hyangpiri", "files": [
+   {"id": "2505", "f": "hyangpiri_scale_05_06.wav", "label": "기본음"}, {"id": "2506", "f": "hyangpiri_scale_vib_49.wav", "label": "기본음+요성"},
+   {"id": "2507", "f": "hyangpiri_deep_vib_40.mp3", "label": "잔요성+깊은요성"}, {"id": "2508", "f": "hyangpiri_chusung_07.wav", "label": "추성"},
+   {"id": "2509", "f": "hyangpiri_taesung_10.wav", "label": "퇴성"}, {"id": "2510", "f": "hyangpiri_naniru_25.wav", "label": "나니르"},
+   {"id": "2511", "f": "hyangpiri_nira_19.wav", "label": "니라"}, {"id": "2512", "f": "hyangpiri_noniro_vib_37.wav", "label": "노니로"},
+   {"id": "2513", "f": "hyangpiri_stacatto_51.wav", "label": "스타카토"}]}
+ ]
+}

@@ -29,7 +29,8 @@ from periodmusic import collect, periods as P, works  # noqa: E402
 SOURCES = [os.path.join(ROOT, "music", "data")]
 DEMO = os.path.join(PERIOD, "demo_data")
 MONTHS = "1월 2월 3월 4월 5월 6월 7월 8월 9월 10월 11월 12월".split()
-GENRES = ("pop", "lofi", "jazz")
+GENRES = ("pop", "lofi", "jazz")                          # 랜덤에 쓰는 장르(사용자 규칙: pop 최소 2곡)
+NEW_GENRES = ("ambient", "citypop", "bossa", "dnb", "pungak")   # 새 장르: 직접 고를 때만(랜덤에는 안 넣음)
 MIN_POP = 2                                               # 랜덤일 때 pop 최소 곡 수
 
 
@@ -140,7 +141,7 @@ def main():
     ap.add_argument("--album-dir", required=True)
     ap.add_argument("--scope", required=True, choices=["day", "week", "month"])
     ap.add_argument("--target", required=True)
-    ap.add_argument("--genre", default="random", choices=("random",) + GENRES)
+    ap.add_argument("--genre", default="random", choices=("random",) + GENRES + NEW_GENRES)
     ap.add_argument("--genre-seed", type=int, default=None, help="랜덤 장르를 다시 똑같이 뽑을 때")
     ap.add_argument("--demo", action="store_true")
     ap.add_argument("--workers", type=int, default=3)

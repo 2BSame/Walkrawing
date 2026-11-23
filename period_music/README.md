@@ -45,7 +45,7 @@
 | `--list` | 기록이 있는 날짜, 주(ISO 주, 월~일), 달 |
 | `--week 2026-W47` / `latest` | 주간 작품 |
 | `--month 2026-11` / `latest` | 월간 작품 |
-| `--genre pop\|lofi\|jazz\|all` | 장르(기본 pop) |
+| `--genre pop\|lofi\|jazz\|ambient\|citypop\|bossa\|dnb\|pungak\|all` | 장르(기본 pop). 새 장르 5개는 music/README.md의 '새 장르' |
 | `--theme-only` | 테마곡만 |
 | `--audio none` | MIDI만(빠름) |
 | `--workers 4` | 동시에 만들 곡 수 |

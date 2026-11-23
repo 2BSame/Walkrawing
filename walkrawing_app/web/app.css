@@ -49,7 +49,7 @@ main { overflow-y: auto; padding: 28px 36px 40px; grid-row: 1 / 2; }
 .card .n b { font-size: 18px; display: block; }
 .card .tag { float: right; font-size: 11px; color: var(--accent2); border: 1px solid var(--accent2); border-radius: 8px; padding: 0 6px; }
 .make-bar { position: fixed; left: var(--nav); right: 0; bottom: var(--player-h, 0px); display: flex; justify-content: space-between; align-items: center; padding: 14px 36px; background: linear-gradient(transparent, var(--bg) 35%); }
-.chips { display: flex; gap: 8px; }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; }
 .genre-pick { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .genre-hint { color: var(--muted); font-size: 13px; }
 .chips button.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }

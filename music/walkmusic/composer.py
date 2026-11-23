@@ -1030,4 +1030,7 @@ def compose(seg_df, steps, day, prog, style, seed, out_path, cfg=CONFIG, genre="
         import pretty_midi  # noqa: F401
     except ImportError:
         raise SystemExit("pretty_midi가 없습니다: pip install -r requirements.txt")
+    from .newgenres import engine as _ng                       # 새 장르(앰비언트·밤 시티팝·보사노바·DnB·풍악)
+    if _ng.is_new(genre):
+        return _ng.compose_new(seg_df, steps, day, seed, out_path, genre, cfg, form)
     return compose_genre(seg_df, steps, day, prog, style, seed, out_path, genre, cfg, form)

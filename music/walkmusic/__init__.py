@@ -24,7 +24,8 @@ walk_music.py  -  걸음 데이터(가속도계 + GPS)로 곡(MIDI)과 경로 �
        python walk_music.py --dir data/기록.zip --genre jazz
        python walk_music.py --dir data/기록.zip --genre all
 
-  옵션: --out 결과폴더   --seed 정수(곡 선택 고정)   --genre lofi|jazz|pop|all
+  옵션: --out 결과폴더   --seed 정수(곡 선택 고정)   --genre lofi|jazz|pop|ambient|citypop|bossa|dnb|pungak|all
+        --form fixed (새 장르: 파트 하나 = 8마디 = 걸음 400개)
         --audio mp3|wav|none   --render 파일.mid (MIDI를 소리 파일로 변환만)
 
 [결과물 (기본: output/<기록 이름>/)]
@@ -44,3 +45,4 @@ from . import config, data_io, steps, segments, summary, progressions, genres, f
 for _m in (config, data_io, steps, segments, summary, progressions, genres, forms, harmony, voicing, structure, composer, synth, render, daw, plots, cli):
     globals().update({_k: _v for _k, _v in vars(_m).items() if not _k.startswith("__")})
 del _m
+from .newgenres.engine import NEW_GENRES, is_new as is_new_genre  # noqa: E402  새 장르(앰비언트·밤 시티팝·보사노바·DnB·풍악)

@@ -14,6 +14,11 @@
   const GENRE_HINT = {
     random: '곡마다 pop · lofi · jazz 중 하나를 랜덤으로 고릅니다. pop은 최소 2곡입니다.',
     pop: '모든 곡을 pop으로 만듭니다.', lofi: '모든 곡을 lofi로 만듭니다.', jazz: '모든 곡을 jazz로 만듭니다.',
+    ambient: '모든 곡을 앰비언트 피아노로 만듭니다(드럼 없이 피아노·패드).',
+    citypop: '모든 곡을 밤 시티팝으로 만듭니다(누디스코 그루브 + 걸음 데이터로 만든 도시 소음).',
+    bossa: '모든 곡을 보사노바로 만듭니다.',
+    dnb: '모든 곡을 드럼앤베이스로 만듭니다(뛴 구간이 절정).',
+    pungak: '모든 곡을 풍악으로 만듭니다(평소 시나위, 고조 풍물, 풀이 산조 · 음원 출처: 국립국악원).',
   };
   const COVER_SEL_KEY = 'walkrawing-cover/sel/v2';
   const state = {

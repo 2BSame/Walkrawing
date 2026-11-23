@@ -15,7 +15,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 from periodmusic import collect, demo, periods as P, works  # noqa: E402
-from periodmusic.music_link import MUSIC_DIR  # noqa: E402
+from periodmusic.music_link import MUSIC_DIR, wm  # noqa: E402
+
+GENRES = ["pop", "lofi", "jazz"] + list(wm.NEW_GENRES)   # 새 장르: ambient, citypop, bossa, dnb, pungak
 
 DEMO_DIR = os.path.join(HERE, "demo_data")
 
@@ -34,7 +36,8 @@ def main():
     ap.add_argument("--list", action="store_true", help="기록이 있는 날·주·월 보기")
     ap.add_argument("--week", help="주간 작품: ISO 주(예: 2026-W47) 또는 latest")
     ap.add_argument("--month", help="월간 작품: YYYY-MM 또는 latest")
-    ap.add_argument("--genre", default="pop", choices=["pop", "lofi", "jazz", "all"], help="장르(기본 pop)")
+    ap.add_argument("--genre", default="pop", choices=GENRES + ["all"],
+                    help="장르(기본 pop): pop, lofi, jazz, ambient, citypop, bossa, dnb, pungak, all")
     ap.add_argument("--theme-only", action="store_true", help="테마곡만(요일·주차 트랙 없이)")
     ap.add_argument("--audio", default="mp3", choices=["mp3", "none"], help="none이면 MIDI만")
     ap.add_argument("--workers", type=int, default=4, help="동시에 만들 곡 수")
@@ -62,7 +65,7 @@ def main():
         print("  달:", ", ".join(months) or "-")
         if not (a.week or a.month):
             return
-    genres = ["pop", "lofi", "jazz"] if a.genre == "all" else [a.genre]
+    genres = GENRES if a.genre == "all" else [a.genre]
     targets = []
     if a.week:
         wid = P.resolve(a.week, weeks)

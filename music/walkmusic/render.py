@@ -61,6 +61,11 @@ def render_audio(midi_path, mp3=True, keep_wav=False, genre=None):
     """
     import subprocess
     import wave
+    from .newgenres import engine as _ng                       # 새 장르: 방금 만든 곡이면 그쪽에서 섞어 MP3로
+    if genre and _ng.is_new(genre):
+        made = _ng.render_new(midi_path, genre, mp3, keep_wav)
+        if made is not None:
+            return made
     exe, sf2 = find_renderer()
     if not exe or not sf2:
         print("[소리] FluidSynth 또는 사운드폰트(tools/*.sf2)가 없어 MP3 변환을 건너뜀")
