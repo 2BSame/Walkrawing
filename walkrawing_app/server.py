@@ -10,14 +10,18 @@
   /api/sources            기록이 있는 날·주·달 목록
   /api/albums             만든 앨범 목록 / 새 앨범 만들기(곡 제작은 make_album.py가 따로 돈다)
   /api/albums/<id>        앨범 하나 / 표지 저장(POST .../cover) / 지우기(DELETE)
+  /api/recordings         걸음 기록 목록(+점검 판정) / 기록 zip 올리기(POST, ?name=) → music/data에 넣고 점검
+  /api/recordings/<이름>/check  걸음 기록 앱의 점검 도구(walk_recorder/tools/check_session.py) 결과
 """
 import argparse
 import base64
+import io
 import json
 import mimetypes
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -154,6 +158,114 @@ def save_cover(aid, body):
     return album
 
 
+# ---------------------------------------------------------------- 걸음 기록(측정) — walk_recorder 앱 기록 받기
+# 측정은 폰의 걸음 기록 앱(walk_recorder)이 한다. 여기서는 그 앱이 내보낸 zip(= Sensor Logger 형식)을 받아
+# music/data에 넣고, walk_recorder/tools/check_session.py로 점검한 결과를 같이 보여 준다.
+RECORDINGS = SOURCES["real"]
+CHECKS = os.path.join(LIBRARY, "_checks")                 # 점검 결과(저장소에 안 올림: library/는 .gitignore)
+CHECKER = os.path.join(ROOT, "walk_recorder", "tools", "check_session.py")
+ACC_FILES = ("TotalAcceleration.csv", "Accelerometer.csv")
+CHECK_V = 2                                               # 판정 방식을 바꾸면 올린다(예전 점검 결과를 다시 만든다)
+_server_opts = {"lan": False, "port": 5190}
+
+
+def _is_recorder_app(path):
+    """걸음 기록 앱(walk_recorder) 기록인가: 그 앱만 Events.csv를 쓴다."""
+    import zipfile
+    if os.path.isdir(path):
+        return any(f == "Events.csv" for _, _, fs in os.walk(path) for f in fs)
+    try:
+        return any(os.path.basename(f) == "Events.csv" for f in zipfile.ZipFile(path).namelist())
+    except (OSError, zipfile.BadZipFile):
+        return False
+
+
+def run_check(name):
+    """기록 하나를 점검한다(약 1초). 결과는 CHECKS/<이름>.json에 두고, 파일이 그대로면 다시 쓰지 않는다."""
+    path = safe_join(RECORDINGS, name)
+    out = os.path.join(CHECKS, name + ".json")
+    st = os.stat(path)
+    try:
+        cur = json.load(open(out, encoding="utf-8"))
+        if cur.get("mtime") == st.st_mtime and cur.get("size") == st.st_size and cur.get("v") == CHECK_V:
+            return cur
+    except (OSError, ValueError):
+        pass
+    try:
+        p = subprocess.run([sys.executable, CHECKER, path], cwd=ROOT, capture_output=True, timeout=300,
+                           env=dict(os.environ, PYTHONIOENCODING="utf-8"),
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        text = (p.stdout or b"").decode("utf-8", "replace") + (p.stderr or b"").decode("utf-8", "replace")
+    except subprocess.TimeoutExpired:
+        text = "[판정] 점검이 5분 안에 끝나지 않았습니다"
+    verdict = next((ln[4:].strip() for ln in text.splitlines()[::-1] if ln.startswith("[판정]")), "점검 결과 없음")
+    if not _is_recorder_app(path):
+        # Sensor Logger 기록: 점검 도구의 [형식]은 걸음 기록 앱 형식(Events.csv 등) 기준이라 늘 실패로 나온다.
+        # 곡 만들기에 필요한 것은 [음악 호환]뿐이라 그것으로 판정한다.
+        ok = "[음악 호환] music/walkmusic으로 불러옴" in text
+        verdict = ("통과(Sensor Logger" + (" · 주의 있음" if "[경고]" in text else "") + ")") if ok else "실패(음악 프로그램이 못 읽음)"
+    res = {"v": CHECK_V, "name": name, "mtime": st.st_mtime, "size": st.st_size, "verdict": verdict, "text": text.strip()}
+    os.makedirs(CHECKS, exist_ok=True)
+    write_json(out, res)
+    return res
+
+
+def recording_list():
+    """music/data의 실제 기록(가짜 기록 제외) + 점검 판정(이미 점검한 것만)."""
+    out = []
+    for r in load_records(False):
+        if r["source"] != "real":
+            continue
+        name = os.path.basename(r["path"].rstrip("/\\"))
+        chk = None
+        try:
+            chk = json.load(open(os.path.join(CHECKS, name + ".json"), encoding="utf-8"))
+            chk = chk if chk.get("v") == CHECK_V else None
+        except (OSError, ValueError):
+            pass
+        d = r.get("day") or {}
+        app = "걸음 기록 앱" if _is_recorder_app(r["path"]) else "Sensor Logger"
+        out.append({"name": name, "label": r["label"], "start": r["start"], "date": r["date"], "steps": r["steps"],
+                    "minutes": round((d.get("duration_sec") or 0) / 60, 1), "km": round((d.get("total_dist_m") or 0) / 1000, 2),
+                    "app": app, "zip": name.lower().endswith(".zip"), "verdict": chk and chk["verdict"]})
+    out.sort(key=lambda x: x["start"], reverse=True)
+    return out
+
+
+def save_recording(name, data):
+    """올린 zip을 확인하고 music/data에 넣은 뒤 점검한다."""
+    import zipfile
+    name = os.path.basename(name or "")
+    if not re.fullmatch(r"[^\\/:*?\"<>|]{1,120}\.zip", name, re.I):
+        raise ValueError("기록 zip 파일만 올릴 수 있습니다")
+    try:
+        files = zipfile.ZipFile(io.BytesIO(data)).namelist()
+    except zipfile.BadZipFile:
+        raise ValueError(f"{name}: zip 파일이 아닙니다")
+    if not any(os.path.basename(f) in ACC_FILES for f in files):
+        raise ValueError(f"{name}: 걸음 기록이 아닙니다(TotalAcceleration.csv나 Accelerometer.csv가 없음)")
+    dest = safe_join(RECORDINGS, name)
+    if os.path.exists(dest):
+        if open(dest, "rb").read() == data:
+            return {"name": name, "status": "same", "check": run_check(name)}
+        raise ValueError(f"{name}: 같은 이름의 다른 기록이 이미 있습니다")
+    tmp = dest + ".part"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, dest)
+    return {"name": name, "status": "saved", "check": run_check(name)}
+
+
+def lan_info():
+    """폰에서 열 주소(같은 와이파이). --lan으로 띄웠을 때만 폰에서 열린다."""
+    ips = []
+    try:
+        ips = [ip for ip in socket.gethostbyname_ex(socket.gethostname())[2] if not ip.startswith("127.")]
+    except OSError:
+        pass
+    return {"lan": _server_opts["lan"], "urls": [f"http://{ip}:{_server_opts['port']}/" for ip in ips]}
+
+
 def safe_join(base, *parts):
     p = os.path.abspath(os.path.join(base, *parts))
     if not (p == os.path.abspath(base) or p.startswith(os.path.abspath(base) + os.sep)):
@@ -238,6 +350,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(sources(q.get("demo", ["0"])[0] == "1"))
             if path == "/api/albums":
                 return self._json(album_list())
+            if path == "/api/recordings":
+                return self._json({"recordings": recording_list(), "lan": lan_info()})
+            m = re.match(r"^/api/recordings/([^/]+)/check$", path)
+            if m:
+                return self._json(run_check(m.group(1)))
             m = re.match(r"^/api/albums/([^/]+)$", path)
             if m:
                 return self._json(json.load(open(safe_join(LIBRARY, m.group(1), "album.json"), encoding="utf-8")))
@@ -250,10 +367,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": str(e)}, 500)
 
     def do_POST(self):
-        path = unquote(urlparse(self.path).path)
+        u = urlparse(self.path)
+        path = unquote(u.path)
         try:
             if path == "/api/albums":
                 return self._json(new_album(self._body()))
+            if path == "/api/recordings":                 # 본문 = zip 그대로, ?name=파일이름.zip
+                n = int(self.headers.get("Content-Length") or 0)
+                if n > 500 * 1024 * 1024:
+                    raise ValueError("기록 파일이 너무 큽니다(500MB 넘음)")
+                return self._json(save_recording(parse_qs(u.query).get("name", [""])[0], self.rfile.read(n)))
             m = re.match(r"^/api/albums/([^/]+)/cover$", path)
             if m:
                 return self._json(save_cover(m.group(1), self._body()))
@@ -284,7 +407,10 @@ def main():
     ap.add_argument("--lan", action="store_true", help="같은 와이파이의 폰에서도 열리게(0.0.0.0)")
     a = ap.parse_args()
     os.makedirs(LIBRARY, exist_ok=True)
+    _server_opts.update(lan=a.lan, port=a.port)
     host = "0.0.0.0" if a.lan else "127.0.0.1"
+    if a.lan:
+        print("폰에서 열기(같은 와이파이): " + ", ".join(lan_info()["urls"]))
     print(f"Walkrawing 앱: http://127.0.0.1:{a.port}/  (끄려면 Ctrl+C)")
     ThreadingHTTPServer((host, a.port), Handler).serve_forever()
 

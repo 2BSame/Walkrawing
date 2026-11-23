@@ -9,6 +9,7 @@
 <body>
   <aside class="nav">
     <div class="brand">Walkrawing</div>
+    <button class="nav-btn" data-view="records"><span class="ico">◉</span>걸음 기록</button>
     <button class="nav-btn" data-view="make"><span class="ico">＋</span>곡 만들기</button>
     <button class="nav-btn" data-view="cover"><span class="ico">▣</span>표지 편집<span class="badge" id="coverBadge" hidden></span></button>
     <button class="nav-btn" data-view="library"><span class="ico">≡</span>보관함<span class="badge" id="libBadge" hidden></span></button>
@@ -16,6 +17,25 @@
   </aside>
 
   <main id="main">
+    <!-- 걸음 기록(측정): 폰의 걸음 기록 앱(walk_recorder)으로 재고, 여기에 올린다 -->
+    <section class="view" id="view-records">
+      <h1>걸음 기록</h1>
+      <div class="rec-guide">
+        <b>폰으로 걸음 재기</b>
+        <ol>
+          <li>폰의 <b>걸음 기록 앱</b>에서 <b>기록 시작</b>을 누르고 걷습니다. 화면을 꺼도 계속 기록되고, <b>정지</b>를 누르면 저장됩니다.</li>
+          <li>앱의 기록 목록에서 기록을 누르면 zip이 만들어집니다. 카카오톡·드라이브·Quick Share로 PC에 보내거나 폰의 '내 파일'에 저장합니다.</li>
+          <li>아래에 올리면 점검한 뒤 <b>곡 만들기</b>에 바로 나옵니다. Sensor Logger 기록 zip도 됩니다.</li>
+        </ol>
+        <div class="hint" id="lanHint"></div>
+      </div>
+      <label class="drop" id="recDrop">
+        <input type="file" id="recFile" accept=".zip,application/zip" multiple hidden>
+        <b>기록 zip 올리기</b><span>끌어다 놓거나 눌러서 고르세요(여러 개 가능)</span>
+      </label>
+      <div class="rec-list" id="recList"></div>
+    </section>
+
     <!-- 곡 만들기 -->
     <section class="view" id="view-make">
       <h1>무엇으로 곡을 만들까요?</h1>
@@ -28,21 +48,7 @@
       <label class="demo-toggle"><input type="checkbox" id="demoToggle"> 시험용 가짜 기록(한 달)도 보기</label>
       <div class="cards" id="sourceCards"></div>
       <div class="make-bar">
-        <div class="genre-pick">
-          <div class="chips" id="genreChips">
-            <button data-genre="random" class="on" title="곡마다 pop·lofi·jazz 중 하나를 랜덤으로, pop은 최소 2곡">랜덤</button>
-            <button data-genre="pop">pop</button>
-            <button data-genre="lofi">lofi</button>
-            <button data-genre="jazz">jazz</button>
-            <button data-genre="ambient" title="앰비언트 피아노: 드럼 없이 피아노·패드">앰비언트</button>
-            <button data-genre="citypop" title="밤 시티팝: 누디스코 그루브 + 도시 소음(발소리·버튼음·수다·경적)">밤 시티팝</button>
-            <button data-genre="bossa" title="보사노바: 나일론 기타·플루트">보사노바</button>
-            <button data-genre="dnb" title="드럼앤베이스: 뛴 구간이 절정">DnB</button>
-            <button data-genre="pungak" title="풍악: 사물놀이 + 가야금·거문고·해금·피리·태평소(국립국악원 녹음)">풍악</button>
-          </div>
-          <span class="genre-hint" id="genreHint"></span>
-        </div>
-        <button class="primary" id="btnMake" disabled>곡 만들기</button>
+        <button class="primary" id="btnMake" disabled title="장르는 곡마다 랜덤(서로 다른 느낌으로, pop은 최소 2곡)">곡 만들기</button>
       </div>
     </section>
 

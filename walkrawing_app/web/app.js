@@ -11,15 +11,9 @@
     week: '월요일부터 일요일까지가 곡의 흐름인 주간 테마곡과, 걸은 요일마다 한 곡씩 만듭니다. 모두 같은 조라 한 장의 앨범처럼 이어집니다.',
     month: '1주차부터가 곡의 흐름인 월간 테마곡과, 주차마다 한 곡씩 만듭니다.',
   };
-  const GENRE_HINT = {
-    random: '곡마다 pop · lofi · jazz 중 하나를 랜덤으로 고릅니다. pop은 최소 2곡입니다.',
-    pop: '모든 곡을 pop으로 만듭니다.', lofi: '모든 곡을 lofi로 만듭니다.', jazz: '모든 곡을 jazz로 만듭니다.',
-    ambient: '모든 곡을 앰비언트 피아노로 만듭니다(드럼 없이 피아노·패드).',
-    citypop: '모든 곡을 밤 시티팝으로 만듭니다(누디스코 그루브 + 걸음 데이터로 만든 도시 소음).',
-    bossa: '모든 곡을 보사노바로 만듭니다.',
-    dnb: '모든 곡을 드럼앤베이스로 만듭니다(뛴 구간이 절정).',
-    pungak: '모든 곡을 풍악으로 만듭니다(평소 시나위, 고조 풍물, 풀이 산조 · 음원 출처: 국립국악원).',
-  };
+  // 장르는 고르지 않는다: 곡마다 랜덤(make_album.random_genres). 화면에 보일 이름만 둔다.
+  const GENRE_NAME = { pop: 'pop', lofi: 'lofi', jazz: 'jazz', ambient: '앰비언트', citypop: '밤 시티팝', bossa: '보사노바', dnb: 'DnB', pungak: '풍악' };
+  const gname = (g) => GENRE_NAME[g] || g;
   const COVER_SEL_KEY = 'walkrawing-cover/sel/v2';
   const state = {
     view: 'make', scope: 'day', target: null, genre: 'random', demo: false, sources: {},
@@ -62,6 +56,7 @@
     document.querySelectorAll('.view').forEach((v) => v.classList.toggle('on', v.id === `view-${view}`));
     document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('on', b.dataset.view === view));
     if (view === 'library') renderLibrary();
+    if (view === 'records') loadRecordings();
     if (view === 'cover') { $('coverEmpty').hidden = !!state.coverAlbum; document.querySelector('.cover-top').hidden = !state.coverAlbum; document.querySelector('.frame-wrap').hidden = !state.coverAlbum; }
   }
 
@@ -73,15 +68,84 @@
     return el('div', { class: 'art-ph', style: `background:linear-gradient(135deg,hsl(${h},60%,42%),hsl(${(h + 60) % 360},55%,22%))`, text: a.title });
   }
   const coverUrl = (a) => (a && a.cover ? `/library/${a.id}/${a.cover}` : null);
-  // 장르: 랜덤이면 곡마다 고른 장르를 세어서 "랜덤(pop 3 · lofi 2 · jazz 2)"
+  // 장르: 랜덤이면 곡마다 고른 장르를 세어서 "랜덤(pop 2 · 풍악 1 · DnB 1)"
   function genreText(a) {
-    if (a.genre !== 'random') return a.genre;
+    if (a.genre !== 'random') return gname(a.genre);
     const n = {};
     for (const t of a.tracks || []) if (t.genre) n[t.genre] = (n[t.genre] || 0) + 1;
-    const parts = ['pop', 'lofi', 'jazz'].filter((g) => n[g]).map((g) => `${g} ${n[g]}`);
+    const parts = Object.keys(GENRE_NAME).filter((g) => n[g]).map((g) => `${gname(g)} ${n[g]}`);
     return parts.length ? `랜덤(${parts.join(' · ')})` : '랜덤';
   }
   const albumKind = (a) => `${SCOPES[a.scope]} 앨범 · ${genreText(a)}${a.demo ? ' · 가짜 기록' : ''}`;
+
+  // ---------------------------------------------------------------- 걸음 기록(측정)
+  // 측정은 폰의 걸음 기록 앱(walk_recorder)이 한다. 여기서는 그 zip을 받아 music/data에 넣고 점검 결과를 보여 준다.
+  const recState = { list: [], open: new Set(), fresh: new Set() };
+  const verdictClass = (v) => (!v ? '' : /실패|아닙/.test(v) ? 'bad' : /주의/.test(v) ? 'warn' : /통과/.test(v) ? 'ok' : '');
+  async function loadRecordings() {
+    try {
+      const r = await api('/api/recordings');
+      recState.list = r.recordings;
+      const lan = r.lan || {};
+      $('lanHint').textContent = lan.lan && lan.urls.length
+        ? `폰에서 바로 올리기: 같은 와이파이에서 폰 브라우저로 ${lan.urls.join(' 또는 ')} 를 열고 이 화면에서 올리세요.`
+        : '폰에서 바로 올리려면 PC에서 서버를 --lan 으로 띄우세요(같은 와이파이의 폰 브라우저로 이 앱이 열립니다).';
+    } catch (e) { $('recList').innerHTML = `<div class="hint">기록을 읽지 못했습니다: ${e.message}</div>`; return; }
+    renderRecordings();
+  }
+  function renderRecordings() {
+    const box = $('recList');
+    box.innerHTML = '';
+    if (!recState.list.length) box.append(el('div', { class: 'hint', text: '아직 올린 걸음 기록이 없습니다.' }));
+    for (const r of recState.list) {
+      const [d, t] = r.start.split(' ');
+      const [, m, dd] = d.split('-').map(Number);
+      const item = el('div', { class: 'rec' + (recState.fresh.has(r.name) ? ' new' : '') });
+      const pre = el('pre', { text: '점검하는 중…' });
+      const showCheck = async () => {
+        try { const c = await api(`/api/recordings/${encodeURIComponent(r.name)}/check`); pre.textContent = c.text; r.verdict = c.verdict; badge.textContent = c.verdict; badge.className = 'rbadge ' + verdictClass(c.verdict); } catch (e) { pre.textContent = '점검하지 못했습니다: ' + e.message; }
+      };
+      const badge = el('span', { class: 'rbadge ' + verdictClass(r.verdict), text: r.verdict || '점검 전' });
+      item.append(el('div', { class: 'row' }, [
+        el('span', { class: 'when', text: `${m}월 ${dd}일 ${t.slice(0, 5)}` }),
+        el('span', { class: 'meta', text: `${r.app} · 걸음 ${fmt.n(r.steps)} · ${r.minutes}분 · ${r.km}km · ${r.name}` }),
+        badge,
+        el('button', { text: '점검 결과', onclick: () => { const on = !recState.open.has(r.name); on ? recState.open.add(r.name) : recState.open.delete(r.name); pre.hidden = !on; if (on) showCheck(); } }),
+        el('button', { class: 'primary', text: '이 날로 곡 만들기', onclick: () => makeFromRecording(r) }),
+      ]));
+      pre.hidden = !recState.open.has(r.name);
+      if (!pre.hidden) showCheck();
+      item.append(pre);
+      box.append(item);
+    }
+  }
+  async function uploadRecordings(files) {
+    files = Array.from(files || []).filter((f) => /\.zip$/i.test(f.name));
+    if (!files.length) { toast('기록 zip 파일을 골라 주세요.'); return; }
+    for (const f of files) {
+      toast(`${f.name} 올리는 중… (점검까지 몇 초 걸립니다)`);
+      try {
+        const r = await fetch(`/api/recordings?name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'Content-Type': 'application/zip' }, body: f });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || r.statusText);
+        recState.fresh.add(j.name);
+        recState.open.add(j.name);
+        toast(j.status === 'same' ? `${j.name}: 이미 올린 기록입니다.` : `${j.name}: 올렸습니다 · 점검 ${j.check.verdict}`);
+      } catch (e) { toast(`${f.name}: 올리지 못했습니다 — ${e.message}`); }
+    }
+    await loadRecordings();
+    state.sources = {};
+    loadSources();                                   // 곡 만들기 목록에도 바로 나오게
+  }
+  function makeFromRecording(r) {
+    state.scope = 'day';
+    state.demo = false;
+    $('demoToggle').checked = false;
+    $('scopeSeg').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x.dataset.scope === 'day'));
+    state.target = r.date;
+    show('make');
+    loadSources().then(() => { state.target = r.date; renderSources(); });
+  }
 
   // ---------------------------------------------------------------- 곡 만들기
   async function loadSources() {
@@ -288,7 +352,7 @@
       const playing = state.playingAlbum === a.id && state.queue[state.idx] && state.queue[state.idx].order === t.order;
       ol.append(el('li', { class: (ok ? '' : 'wait') + (playing ? ' on' : ''), onclick: () => ok && playAlbum(a, t.order) }, [
         el('span', { class: 'no', text: playing ? '♪' : String(t.order) }),
-        el('div', {}, [el('div', { class: 'tt', text: t.title }), el('div', { class: 'ts', text: ok ? `${t.genre} ${t.form || ''} · ${t.key} · ${t.bpm}→${t.bpm_peak} BPM · ${t.progression}` : t.status === 'failed' ? `만들지 못함: ${t.error || ''}` : `${t.genre ? `${t.genre} · ` : ''}만드는 중…` })]),
+        el('div', {}, [el('div', { class: 'tt', text: t.title }), el('div', { class: 'ts', text: ok ? `${gname(t.genre)} ${t.form || ''} · ${t.key} · ${t.bpm}→${t.bpm_peak} BPM · ${t.progression}` : t.status === 'failed' ? `만들지 못함: ${t.error || ''}` : `${t.genre ? `${gname(t.genre)} · ` : ''}만드는 중…` })]),
         el('span', { class: 'ts', text: t.what || '' }),
         el('span', { class: 'tm', text: ok ? fmt.t(t.seconds) : '' }),
       ]));
@@ -313,7 +377,7 @@
     const MOOD = { bright: '밝음', calm: '차분', sad: '쓸쓸', dreamy: '몽환', tense: '긴장' };
     const t = track || (a.tracks || []).find((x) => x.status === 'done');
     const song = el('div', { class: 'd-song' });
-    if (t) song.innerHTML = `<b>${t.title}</b> · ${t.genre} ${t.form || ''}<br>${t.key} · ${t.bpm}→${t.bpm_peak} BPM · 진행 ${t.progression}` +
+    if (t) song.innerHTML = `<b>${t.title}</b> · ${gname(t.genre)} ${t.form || ''}<br>${t.key} · ${t.bpm}→${t.bpm_peak} BPM · 진행 ${t.progression}` +
       (t.chords ? `<br>코드 ${t.chords.join(' ')}` : '');
     song.innerHTML += `<br>성격 ${moods.map(([k, v]) => `${MOOD[k] || k} ${v.toFixed(2)}`).join(' · ')}`;
     wrap.append(song);
@@ -390,7 +454,7 @@
     $('nowCover').append(coverNode(a));
     renderDetail($('nowDetail'), a, t);
     $('nowTitle').textContent = t.title;
-    $('nowSub').textContent = `${a.title} · ${t.genre} ${t.form || ''} · ${t.key}`;
+    $('nowSub').textContent = `${a.title} · ${gname(t.genre)} ${t.form || ''} · ${t.key}`;
     const ol = $('nowQueue');
     ol.innerHTML = '';
     state.queue.forEach((q, i) => ol.append(el('li', { class: i === state.idx ? 'on' : '', onclick: () => { state.idx = i; playCurrent(); } }, [
@@ -447,12 +511,11 @@
       state.target = null;
       renderSources();
     }));
-    $('genreChips').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
-      state.genre = b.dataset.genre;
-      $('genreChips').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
-      $('genreHint').textContent = GENRE_HINT[state.genre];
-    }));
-    $('genreHint').textContent = GENRE_HINT[state.genre];
+    $('recFile').addEventListener('change', (e) => { uploadRecordings(e.target.files); e.target.value = ''; });
+    const drop = $('recDrop');
+    drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+    drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); uploadRecordings(e.dataTransfer.files); });
     $('demoToggle').addEventListener('change', (e) => { state.demo = e.target.checked; state.target = null; loadSources(); });
     $('btnMake').addEventListener('click', makeAlbum);
     $('btnCoverOk').addEventListener('click', confirmCover);

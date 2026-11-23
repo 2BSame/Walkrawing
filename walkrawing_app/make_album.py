@@ -29,17 +29,40 @@ from periodmusic import collect, periods as P, works  # noqa: E402
 SOURCES = [os.path.join(ROOT, "music", "data")]
 DEMO = os.path.join(PERIOD, "demo_data")
 MONTHS = "1월 2월 3월 4월 5월 6월 7월 8월 9월 10월 11월 12월".split()
-GENRES = ("pop", "lofi", "jazz")                          # 랜덤에 쓰는 장르(사용자 규칙: pop 최소 2곡)
-NEW_GENRES = ("ambient", "citypop", "bossa", "dnb", "pungak")   # 새 장르: 직접 고를 때만(랜덤에는 안 넣음)
-MIN_POP = 2                                               # 랜덤일 때 pop 최소 곡 수
+GENRES = ("pop", "lofi", "jazz")                          # 원래 장르
+NEW_GENRES = ("ambient", "citypop", "bossa", "dnb", "pungak")   # 새 장르(music/walkmusic/newgenres)
+MIN_POP = 2                                               # 랜덤일 때 pop 최소 곡 수(사용자 규칙)
+# 장르마다 컨셉(느낌 묶음). 랜덤은 앨범 안에서 컨셉이 최대한 겹치지 않게 고른다(2026-11-23 사용자 지시).
+CONCEPT = {"pop": "팝", "citypop": "팝", "lofi": "잔잔", "ambient": "잔잔",
+           "jazz": "재즈", "bossa": "재즈", "dnb": "전자", "pungak": "국악"}
 
 
 def random_genres(n, rng):
-    """곡 n개의 장르를 랜덤으로 고른다. 먼저 셋 중 아무거나 뽑고, 랜덤 자리 MIN_POP곳을 pop으로 바꾼다."""
-    out = [rng.choice(GENRES) for _ in range(n)]
-    for i in rng.sample(range(n), min(MIN_POP, n)):
-        out[i] = "pop"
-    return out
+    """곡 n개의 장르를 랜덤으로 고른다(8장르 전부 후보).
+
+    1. pop을 MIN_POP곡 넣는다(곡이 그보다 적으면 모두 pop).
+    2. 나머지는 덜 나온 장르 중에서, 그 컨셉이 가장 덜 나온 것을 랜덤으로 고른다.
+       (같은 장르는 다른 장르가 다 한 번씩 나온 뒤에야 다시 나오고, 같은 컨셉 두 번째는 빈 컨셉이 없을 때만)
+    3. 순서를 섞되, 바로 옆 곡끼리 컨셉이 같은 경우가 가장 적은 순서를 고른다.
+    """
+    out = ["pop"] * min(MIN_POP, n)
+    pool = [g for g in GENRES + NEW_GENRES if g != "pop"]
+    while len(out) < n:
+        gcount = {g: out.count(g) for g in pool}
+        ccount = {c: sum(CONCEPT[g] == c for g in out) for c in set(CONCEPT.values())}
+        cand = [g for g in pool if gcount[g] == min(gcount.values())]
+        low = min(ccount[CONCEPT[g]] for g in cand)
+        out.append(rng.choice([g for g in cand if ccount[CONCEPT[g]] == low]))
+    best_order, best_bad = None, None
+    for _ in range(200):
+        order = out[:]
+        rng.shuffle(order)
+        bad = sum(CONCEPT[a] == CONCEPT[b] for a, b in zip(order, order[1:]))
+        if best_bad is None or bad < best_bad:
+            best_order, best_bad = order, bad
+        if bad == 0:
+            break
+    return best_order
 
 
 def assign_genres(jobs, rng):
