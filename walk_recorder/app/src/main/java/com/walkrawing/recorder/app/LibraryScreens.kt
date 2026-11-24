@@ -76,13 +76,14 @@ class AlbumScreen(act: AppActivity, private val id: String) : Screen(act) {
             add(hbox(act, 8) {
                 add(button(act, "▶ 전체 재생", primary = true) { Player.play(act, a.doneTracks.map { Player.songOf(act, a, it) }) }
                     .apply { isEnabled = a.doneTracks.isNotEmpty() }, 0, -2, 1f)
-                add(button(act, if (Offline.has(act, a.id)) "폰에 있음" else "폰에 받기") {
+                if (!a.id.startsWith("phone_")) add(button(act, if (Offline.has(act, a.id)) "폰에 있음" else "폰에 받기") {
                     if (Offline.has(act, a.id)) Actions.removeOffline(act, a) else Actions.download(act, a)
                 }, 0, -2, 1f)
             })
             add(hbox(act, 8) {
-                add(button(act, "표지 고르기") { CoverActivity.open(act, a.id) }.apply { isEnabled = Library.online }, 0, -2, 1f)
-                add(button(act, "앨범 삭제", danger = true) { Actions.deleteAlbum(act, a) }.apply { isEnabled = Library.online && !a.making }, 0, -2, 1f)
+                val phone = a.id.startsWith("phone_")
+                add(button(act, "표지 고르기") { CoverActivity.open(act, a.id) }.apply { isEnabled = Library.online || phone }, 0, -2, 1f)
+                add(button(act, "앨범 삭제", danger = true) { Actions.deleteAlbum(act, a) }.apply { isEnabled = (Library.online || phone) && !a.making }, 0, -2, 1f)
             })
             if (a.tracks.isEmpty() && !a.making) add(hint(act, "곡이 없습니다(모두 지웠거나 옮겼습니다)."))
             val done = a.doneTracks
@@ -191,7 +192,7 @@ class WorkScreen(act: AppActivity) : Screen(act) {
                 add(button(act, "표지 고르기", primary = true) { CoverActivity.open(act, a.id) })
             }
         }
-        add(hint(act, "표지 고르기는 PC의 표지 편집기를 앱 안에서 엽니다(걸음 기록으로 그린 그림). 'PC 앱의 작업창'과 같은 화면입니다."))
+        add(hint(act, "표지 고르기는 걸음 기록으로 그린 그림을 고르는 표지 편집기를 앱 안에서 엽니다(PC 앨범은 PC 서버 화면, 폰에서 만든 앨범은 앱에 든 편집기)."))
     }
 }
 

@@ -1,6 +1,7 @@
 package com.walkrawing.recorder.app
 
 import android.content.Intent
+import android.util.Log
 import android.view.View
 import android.widget.CheckBox
 import com.walkrawing.recorder.MainActivity
@@ -35,9 +36,9 @@ class MakeScreen(act: AppActivity) : Screen(act) {
 
     override fun build(): View = page("만들기") {
         val tab = sub ?: "songs"
-        add(segment(act, listOf("songs" to "곡 만들기", "records" to "걸음 기록"), tab) { sub = it; act.redraw() })
+        add(segment(act, listOf("songs" to "곡 만들기", "phone" to "폰에서 만들기", "records" to "걸음 기록"), tab) { sub = it; act.redraw() })
         connectionBanner(act)?.let { add(it) }
-        if (tab == "records") records(this) else songs(this)
+        when (tab) { "records" -> records(this); "phone" -> phone(this); else -> songs(this) }
     }
 
     private fun songs(box: android.widget.LinearLayout) = with(box) {
@@ -62,6 +63,66 @@ class MakeScreen(act: AppActivity) : Screen(act) {
         }
         add(button(act, "곡 만들기", primary = true) { make() }.apply { isEnabled = target != null && Library.online; alpha = if (isEnabled) 1f else .45f })
         add(hint(act, "장르는 곡마다 랜덤입니다(pop 최소 2곡, 나머지는 느낌이 겹치지 않게). 곡은 PC가 만들고, 그동안 작업창에서 표지를 고릅니다."))
+    }
+
+    // ---------------------------------------------------------------- 폰에서 만들기(2-7, PC 없이)
+    private var phoneCards: Map<String, List<PhoneMaker.Card>>? = null
+    private var phoneRecs: List<com.walkrawing.engine.Period.Record> = emptyList()
+    private var phoneBusy: String? = null
+
+    private fun loadPhone() {
+        if (phoneCards != null || phoneBusy != null) return
+        phoneBusy = "폰의 걸음 기록을 분석하는 중…"
+        act.scope.launch {
+            phoneRecs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { PhoneMaker.records(act) }
+            phoneCards = PhoneMaker.cards(phoneRecs); phoneBusy = null
+            act.redrawIf(this@MakeScreen)
+        }
+    }
+
+    private fun phone(box: android.widget.LinearLayout) = with(box) {
+        loadPhone()
+        add(hint(act, "PC 없이 이 폰에서 곡을 만듭니다(작곡 → FluidSynth → MP3). 곡은 폰에 저장되어 보관함에서 듣습니다. 표지는 아직 없습니다. 곡 하나에 수십 초 걸립니다."))
+        add(segment(act, SCOPES.entries.map { it.key to it.value }, scope) { scope = it; target = null; act.redraw() })
+        val list = phoneCards?.get(scope)
+        phoneBusy?.let { add(hint(act, it)) }
+        if (list != null && list.isEmpty()) add(hint(act, "이 단위로 만들 수 있는 폰의 기록이 없습니다."))
+        if (list != null && list.none { it.id == target }) target = list.firstOrNull()?.id
+        list?.forEach { c ->
+            val on = c.id == target
+            add(vbox(act, padDp = 14, gapDp = 4) {
+                background = round(if (on) android.graphics.Color.parseColor("#231419") else C.PANEL, 14f, act, if (on) C.ACCENT else null)
+                add(text(act, c.title, 16f, bold = true))
+                setOnClickListener { target = c.id; act.redraw() }
+            })
+        }
+        add(button(act, if (phoneBusy != null) "만드는 중…" else "폰에서 곡 만들기", primary = true) { makeOnPhone() }
+            .apply { isEnabled = target != null && phoneBusy == null; alpha = if (isEnabled) 1f else .45f })
+    }
+
+    private fun makeOnPhone() {
+        val t = target ?: return
+        val sc = scope
+        phoneBusy = "만드는 중…"; act.redraw()
+        act.scope.launch {
+            try {
+                val id = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    PhoneMaker.make(act, phoneRecs, sc, t) { d, n ->
+                        act.runOnUiThread { phoneBusy = "만드는 중… $d/$n"; act.redrawIf(this@MakeScreen) }
+                    }
+                }
+                phoneBusy = null
+                act.toast("곡을 만들었습니다. 표지를 고르세요(건너뛰면 보관함에서 나중에).")
+                Library.refresh(act)
+                act.redrawIf(this@MakeScreen)
+                Log.d("PhoneMaker", id)
+                CoverActivity.open(act, id)
+            } catch (e: Throwable) {
+                phoneBusy = null
+                act.toast("만들지 못했습니다: ${e.message ?: e.javaClass.simpleName}")
+                act.redrawIf(this@MakeScreen)
+            }
+        }
     }
 
     private fun make() {

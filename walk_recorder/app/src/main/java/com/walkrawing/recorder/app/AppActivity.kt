@@ -118,6 +118,7 @@ class AppActivity : AppCompatActivity() {
     private fun rootScreen(t: String): Screen = when (t) {
         "make" -> MakeScreen(this)
         "library" -> LibraryScreen(this)
+        "video" -> VideoScreen(this)
         "work" -> WorkScreen(this)
         "settings" -> SettingsScreen(this)
         else -> HomeScreen(this)
@@ -143,7 +144,7 @@ class AppActivity : AppCompatActivity() {
     fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
 
     // ---------------------------------------------------------------- 아래 탭
-    private val tabs = listOf("home" to "⌂\n홈", "make" to "＋\n만들기", "library" to "≡\n보관함", "work" to "▣\n작업창", "settings" to "⚙\n설정")
+    private val tabs = listOf("home" to "⌂\n홈", "make" to "＋\n만들기", "library" to "≡\n보관함", "video" to "▶\n영상", "work" to "▣\n작업창", "settings" to "⚙\n설정")
 
     private fun buildNav() = hbox(this) {
         setBackgroundColor(android.graphics.Color.parseColor("#090909"))

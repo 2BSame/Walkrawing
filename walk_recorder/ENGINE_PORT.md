@@ -20,8 +20,9 @@
 | 2-3 | 작곡 공통: `config`, `progressions`, `harmony`, `structure`, `forms`, `voicing`, `genres` | 약 1,000줄 | 진행·코드·구성 비교 | **완료 2026-11-24** |
 | 2-4 | 장르: pop(`composer`) → lofi·jazz → 새 장르 5개(`newgenres`), MIDI 쓰기 | 약 2,800줄 | 장르마다 MIDI 음표(시각·음·세기·길이) 비교 | **완료 2026-11-24** |
 | 2-5 | 소리(진행 중: 재료·FluidSynth·MP3 끝, 믹스 처리 남음): FluidSynth(안드로이드용) + 사운드폰트, pop 신스(`synth.py`), 풍악 국악 녹음(`sampler`), 도시 소음, 저장 형식 | 약 860줄 | 파형 비교(같은 음표 → 비슷한 소리), 귀로 확인 | |
-| 2-6 | 기간 묶기(`period_music`): 주간·월간 | 약 680줄 | 단위·시드 비교 | |
-| 2-7 | 앱 연결: 폰에서 곡 만들기(옮긴 장르는 폰, 나머지는 PC), 표지 편집기(cover_studio JS)를 앱에 넣어 오프라인으로 | — | 폰에서 시험 | |
+| 2-6 | 기간 묶기(`period_music`): 주간·월간 | 약 680줄 | 단위·시드 비교 | `Period.kt` 작성 + `PeriodGoldenTest`(기준값 tools/make_period_golden.py). 빌드·실행은 PC에서 확인 필요. 그래프·작품.md는 앱에서 만들지 않음 |
+| 2-8 | 걸음 3D 영상(새 탭 '영상'): `walk3d.html` 변환 로직 → `Walk3D.kt`, 하루 영상 만들기(`VideoMaker`) | — | 파이썬 기준 구현·원본 JS와 비교, 영상 묶기 점검 | **코드·JVM 시험 완료**, 폰 시험 전 → `tools/video/README.md` |
+| 2-7 | 앱 연결: 폰에서 곡 만들기(옮긴 장르는 폰, 나머지는 PC), 표지 편집기(cover_studio JS)를 앱에 넣어 오프라인으로 | — | 폰에서 시험 | 진행 중: 만들기 > '폰에서 만들기' 탭 작성(`PhoneMaker.kt`: 폰 기록 → Period → 작곡 → 소리 → offline/phone_* 앨범). 표지 편집기도 앱에 넣음: Gradle이 `cover_studio`를 assets로 복사하고, `CoverActivity.openLocal`이 오프라인으로 연다(폰 기록 zip은 `/rec/<세션>.zip` 가짜 주소로 내줌, `assets/cover_local.js`가 work.js와 같은 순서로 기간을 맞춤). 폰 앨범은 보관함에서 곡·표지·삭제까지 폰에서 처리. 아직 빌드·폰 시험 전 |
 
 ## 2-5 정한 것 (2026-11-24 사용자)
 
@@ -38,7 +39,8 @@
   - `tools/make_sound_assets.py [--check]`: assets/sound를 만든다.
   - 셋 다 저장소에 넣지 않는다(.gitignore). APK는 약 48MB다.
 - 폰 시험: 설정 > "폰에서 곡 만들기 시험"이다. 마지막 기록 → 작곡 → MIDI → FluidSynth → MP3 → 재생까지 PC 없이 돈다. 아직 실기기에서 확인하지 않았다.
-- 남은 것(2-5 계속): 장르별 믹스 처리를 Kotlin으로 옮기기.
+- 믹스 처리 Kotlin 코드 작성 끝: Dsp(필터·합성곱), PopSynth, Mixdown(lofi·jazz·pop), NgMix(도시 소음·사물놀이·국악 샘플러·믹스다운), GugakBank(폰의 Ogg 읽기). SoundTest가 8장르 모두 이 경로로 만든다.
+- 남은 것: Android 빌드·폰 실행 확인, 파이썬 결과와 파형 비교 테스트(같은 MIDI → 비슷한 소리).
   - `render.py`: 로파이 질감, pop 신스 엔진(`synth.py`), 베이스 덕킹·에코.
   - 새 장르 `song.render`: EQ·글루·덕킹·공간 잔향·필터. 도시 소음(`city.py`), 사물놀이 합성(`korean.py`), 국악 녹음 샘플러(`sampler.render_track`).
 
@@ -108,3 +110,9 @@
 - `NpRandom.kt`는 numpy 2.5.5의 `Generator`와 같은 결과를 낸다. 시드 6개로 약 1,200만 개 값을 비교했고 다른 값이 없었다(파이썬 확인 스크립트로 먼저 검증).
 - 정규분포 ziggurat 표(KI·WI·FI)는 numpy 바이너리(`_generator.*.pyd`)에 든 값을 그대로 옮겼다.
 - λ ≥ 10 포아송, 2^32보다 큰 범위의 integers는 엔진이 쓰지 않아서 옮기지 않았다(부르면 오류).
+
+## 시험 환경 메모 (2026-11-24)
+
+- Gradle 없이도 엔진을 시험할 수 있다: kotlinc 2.0.21 + junit 4.13.2 + org.json 으로 `app/src/main/java/.../engine/*.kt` 와 `app/src/test/.../engine/*.kt` 를 같이 컴파일해 JUnitCore 로 돌린다(교차 모듈 smart cast 때문에 같이). 이 방식으로 Dsp·Period·Walk3D·VideoPlan·NpRandom·분석·뼈대·작곡 시험이 모두 통과했다.
+- 앱 전체 Kotlin 도 Android 14 android-all + androidx 로 컴파일되는 것을 확인했다(R은 자리 표시 클래스). 실기 시험은 남아 있다.
+- `DspGoldenTest` 는 계수 대신 필터 출력만 scipy 와 비교한다(sos 구간 순서가 달라도 같은 필터).

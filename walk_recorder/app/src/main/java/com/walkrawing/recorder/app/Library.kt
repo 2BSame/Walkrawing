@@ -30,6 +30,8 @@ object Library {
             mine = Mine.list(Pc.getArray("/api/mine"))
             online = true
             lastError = null
+            val have = albums.map { it.id }.toSet()                                   // 폰에서 만든 앨범도 같이 보인다
+            albums = albums.filter { !(it.id.startsWith("phone_")) } + Offline.albums(context).filter { it.id.startsWith("phone_") && it.id !in have }
         } catch (e: Exception) {
             online = false
             lastError = e.message
@@ -79,6 +81,18 @@ object Offline {
             withContext(Dispatchers.Main) { onProgress(i + 1, files.size) }
         }
         File(d, "album.json").writeText(a.raw.toString())          // 마지막에 써야 '다 받음'으로 본다
+    }
+
+    /** 폰에서 만든 앨범의 곡 하나 지우기(파일과 album.json) */
+    fun removeTrack(context: Context, a: Album, t: Track) {
+        val d = dir(context, a.id)
+        File(d, t.file).delete()
+        val j = JSONObject(File(d, "album.json").readText())
+        val arr = j.getJSONArray("tracks")
+        val keep = org.json.JSONArray()
+        for (i in 0 until arr.length()) if (arr.getJSONObject(i).optInt("order") != t.order) keep.put(arr.getJSONObject(i))
+        j.put("tracks", keep).put("total", keep.length()).put("done", keep.length())
+        File(d, "album.json").writeText(j.toString())
     }
 
     fun remove(context: Context, id: String) { dir(context, id).deleteRecursively() }

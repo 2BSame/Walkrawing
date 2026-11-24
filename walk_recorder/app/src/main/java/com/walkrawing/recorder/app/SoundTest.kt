@@ -5,6 +5,10 @@ import android.media.MediaPlayer
 import com.walkrawing.engine.Analysis
 import com.walkrawing.engine.Composer
 import com.walkrawing.engine.MidiWriter
+import com.walkrawing.engine.GugakBank
+import com.walkrawing.engine.Mixdown
+import com.walkrawing.engine.NgMix
+import com.walkrawing.engine.Stereo
 import com.walkrawing.engine.NativeAudio
 import com.walkrawing.engine.NewGenres
 import com.walkrawing.engine.Structure
@@ -47,6 +51,43 @@ object SoundTest {
         return out
     }
 
+    /** 앱에 든 국악 녹음(assets/sound/gugak)을 파일로 풀어 둔다. 파일 수가 같으면 다시 풀지 않는다 */
+    fun gugakDir(ctx: Context): File {
+        val out = File(ctx.filesDir, "sound/gugak")
+        val names = ctx.assets.list("sound/gugak") ?: emptyArray()
+        if ((out.list()?.size ?: 0) != names.size) {
+            out.mkdirs()
+            for (n in names) ctx.assets.open("sound/gugak/$n").use { i -> File(out, n).outputStream().use { o -> i.copyTo(o) } }
+        }
+        return out
+    }
+
+    /** MIDI(+새 장르 곡) → 장르별 마무리 → -1dBFS 16비트 PCM(스테레오 섞어 담음, 44.1kHz) */
+    fun renderPcm(ctx: Context, genre: String, midi: ByteArray, ngSong: NewGenres.NgSong?): ShortArray {
+        val dir = File(ctx.cacheDir, "sound_test").apply { mkdirs() }
+        val sf = soundfont(ctx)
+        val fluid = NgMix.Fluid { m, rv ->
+            val mid = File(dir, "part.mid").apply { writeBytes(m) }
+            val wav = File(dir, "part.wav")
+            NativeAudio.render(sf, mid, wav, reverb = rv)
+            val pcm = readWav16(wav); wav.delete(); mid.delete()
+            val n = pcm.size / 2
+            Stereo(FloatArray(n) { pcm[2 * it] / 32768f }, FloatArray(n) { pcm[2 * it + 1] / 32768f })
+        }
+        val mixed: Stereo = if (ngSong != null) {
+            val gugak = if (genre == "pungak") GugakBank(gugakDir(ctx)) else null
+            NgMix.render(ngSong, fluid, gugak)
+        } else Mixdown.renderClassic(genre, midi, fluid)
+        return Mixdown.toPcm16(mixed)
+    }
+
+    /** renderPcm → MP3 파일. 돌려주는 값은 16비트 샘플 수(채널 합) */
+    fun renderMp3(ctx: Context, genre: String, midi: ByteArray, ngSong: NewGenres.NgSong?, out: File): Int {
+        val pcm = renderPcm(ctx, genre, midi, ngSong)
+        NativeAudio.writeMp3(pcm, out)
+        return pcm.size
+    }
+
     /** 오래 걸리므로 백그라운드에서 부른다 */
     fun run(ctx: Context): Result {
         val t0 = System.nanoTime()
@@ -61,8 +102,10 @@ object SoundTest {
         val tAnalyze = ms()
         val seed = Theory.seedFromDay(day)
         val midi: ByteArray; val notes: Int
+        var ngSong: NewGenres.NgSong? = null
         if (NewGenres.isNew(genre)) {
             val song = NewGenres.compose(a.segments, a.steps, seed, genre)
+            ngSong = song
             midi = song.midiBytes(); notes = song.tracks.values.sumOf { it.notes.size }
         } else {
             val (prog, _) = Theory.chooseProgression(day.mood, seed)
@@ -71,22 +114,11 @@ object SoundTest {
         }
         val tCompose = ms()
         val dir = File(ctx.cacheDir, "sound_test").apply { mkdirs() }
-        val mid = File(dir, "test.mid").apply { writeBytes(midi) }
-        val wav = File(dir, "test.wav")
-        val (room, level) = REVERB.getValue(genre)
-        NativeAudio.render(soundfont(ctx), mid, wav, reverb = doubleArrayOf(room, level, 0.8, 0.4))
-        val tRender = ms()
-        val pcm = readWav16(wav)
-        wav.delete()
-        var peak = 1
-        for (v in pcm) peak = max(peak, abs(v.toInt()))
-        val g = 0.89 * 32767 / peak                                // 최대 -1dBFS(PC render와 같음)
-        for (i in pcm.indices) pcm[i] = (pcm[i] * g).toInt().coerceIn(-32768, 32767).toShort()
         val mp3 = File(dir, "test_$genre.mp3")
         dir.listFiles { f -> f.name.endsWith(".mp3") }?.forEach { it.delete() }
-        NativeAudio.writeMp3(pcm, mp3)
-        val tMp3 = ms()
-        return Result(genre, mp3, pcm.size / 2 / 44100.0, notes,
+        val pcmSize = renderMp3(ctx, genre, midi, ngSong, mp3)
+        val tRender = ms(); val tMp3 = tRender
+        return Result(genre, mp3, pcmSize / 2 / 44100.0, notes,
             "분석 ${tAnalyze}ms · 작곡 ${tCompose - tAnalyze}ms · 연주 ${tRender - tCompose}ms · MP3 ${tMp3 - tRender}ms")
     }
 
@@ -98,7 +130,7 @@ object SoundTest {
     fun stop() { player?.release(); player = null }
 
     /** FluidSynth가 쓴 16비트 스테레오 WAV의 data 부분 */
-    private fun readWav16(f: File): ShortArray {
+    fun readWav16(f: File): ShortArray {
         RandomAccessFile(f, "r").use { r ->
             val head = ByteArray(12); r.readFully(head)
             var pos = 12L

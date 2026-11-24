@@ -21,6 +21,10 @@ android {
         cmake { path = file("src/main/cpp/CMakeLists.txt") }
     }
 
+    // 표지 편집기(../../cover_studio)를 앱에 넣는다: 화면 코드만 복사(예시 이미지·옛 편집기 제외), 앱은 오프라인으로 연다
+    // AGP 9는 srcDir에 Provider를 넣으면 거부한다 → 폴더(File)로 넘긴다. 복사는 아래 copyCoverStudio(preBuild 전)가 한다
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/coverAssets").get().asFile)
+
     buildFeatures {
         buildConfig = true   // Metadata.csv에 앱 버전을 남긴다
     }
@@ -46,3 +50,11 @@ dependencies {
     // 작곡 엔진(engine 패키지) 테스트: 파이썬 결과(test/resources/golden/*.json)와 비교. 안드로이드의 org.json은 JVM 테스트에서 비어 있다
     testImplementation("org.json:json:20240303")
 }
+
+val copyCoverStudio by tasks.registering(Copy::class) {
+    from(rootProject.layout.projectDirectory.dir("../cover_studio")) {
+        include("index.html", "css/**", "js/**")
+    }
+    into(layout.buildDirectory.dir("generated/coverAssets/cover_studio"))
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(copyCoverStudio) }

@@ -89,7 +89,7 @@ class SettingsScreen(act: AppActivity) : Screen(act) {
         // ---------------------------------------------------------------- 소리 엔진 시험(2-5 진행 중)
         add(group("폰에서 곡 만들기 시험") {
             add(hint(act, "PC 없이 이 폰에서 마지막 걸음 기록으로 곡을 만들어 들어 봅니다(작곡 → FluidSynth → MP3). " +
-                "아직 장르별 믹스 처리(로파이 질감·신스·도시 소음·국악 녹음 등)는 없어서 PC 곡과 소리가 다릅니다. 누를 때마다 장르가 바뀝니다."))
+                "장르별 믹스 처리(로파이 질감·신스·도시 소음·국악 녹음 등)까지 거칩니다. 누를 때마다 장르가 바뀝니다."))
             add(button(act, if (testing) "만드는 중…" else "만들어 듣기: ${SoundTest.nextGenre(act)}", primary = true) { soundTest() }.apply { isEnabled = !testing })
             testResult?.let { add(hint(act, it)) }
         })
