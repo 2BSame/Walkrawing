@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">걸음 기록</string>
+    <!-- 앱 아이콘 이름(앱 전체). 걸음 기록 화면 제목은 app_name -->
+    <string name="walkrawing_name">Walkrawing</string>
     <string name="start">기록 시작</string>
     <string name="mark">표시</string>
     <string name="stop">정지</string>

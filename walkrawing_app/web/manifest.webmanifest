@@ -1,0 +1,21 @@
+{
+  "name": "Walkrawing — 걸음으로 곡 만들기",
+  "short_name": "Walkrawing",
+  "description": "걸음 기록으로 곡과 앨범표지를 만들고 듣는 앱",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0f0f0f",
+  "theme_color": "#0f0f0f",
+  "lang": "ko",
+  "icons": [
+    { "src": "/web/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/web/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/web/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "만들기", "url": "/#make" },
+    { "name": "보관함", "url": "/#library" }
+  ]
+}

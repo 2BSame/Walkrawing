@@ -12,6 +12,13 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+        // 폰에서 소리 내기(2-5): FluidSynth 안드로이드 빌드가 arm64만 쓰도록(받은 .so는 tools/fetch_native.py)
+        ndk { abiFilters += "arm64-v8a" }
+        externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_shared" } }   // libfluidsynth·liboboe가 libc++_shared를 씀
+    }
+
+    externalNativeBuild {
+        cmake { path = file("src/main/cpp/CMakeLists.txt") }
     }
 
     buildFeatures {
@@ -33,5 +40,9 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.9.0")
     implementation("androidx.appcompat:appcompat:1.6.1")
+    // Walkrawing 화면(app 패키지): PC 서버와 통신·파일 받기를 뒤에서 돌린다
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     testImplementation("junit:junit:4.13.2")
+    // 작곡 엔진(engine 패키지) 테스트: 파이썬 결과(test/resources/golden/*.json)와 비교. 안드로이드의 org.json은 JVM 테스트에서 비어 있다
+    testImplementation("org.json:json:20240303")
 }

@@ -18,6 +18,10 @@
     <!-- 화면이 꺼져도 CPU를 깨워 둔다(센서 값이 버려지지 않게) -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Walkrawing 화면: 같은 와이파이의 PC 서버(곡 만들기·보관함)와 통신, 곡을 백그라운드에서 재생 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <uses-feature android:name="android.hardware.sensor.accelerometer" android:required="true" />
     <uses-feature android:name="android.hardware.sensor.stepcounter" android:required="false" />
@@ -27,19 +31,41 @@
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
-        android:label="@string/app_name"
+        android:label="@string/walkrawing_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.WalkRecorder">
+        android:theme="@style/Theme.WalkRecorder"
+        android:usesCleartextTraffic="true">
+        <!-- usesCleartextTraffic: PC 서버는 집 와이파이 안의 http(https 아님)라서 필요하다 -->
 
+        <!-- 앱 첫 화면: 홈·만들기·보관함·작업창·설정(app 패키지) -->
         <activity
-            android:name=".MainActivity"
+            android:name=".app.AppActivity"
             android:exported="true"
-            android:launchMode="singleTop">
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.Walkrawing">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 걸음 기록(측정) 화면: 만들기 > 걸음 기록 > 기록하기 -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:launchMode="singleTop" />
+
+        <!-- 앨범표지 고르기: PC 서버의 표지 편집기를 앱 안에서 연다 -->
+        <activity
+            android:name=".app.CoverActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Walkrawing" />
+
+        <service
+            android:name=".app.PlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <service
             android:name=".RecordingService"

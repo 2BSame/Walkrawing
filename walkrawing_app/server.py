@@ -12,6 +12,11 @@
   /api/albums/<id>        앨범 하나 / 표지 저장(POST .../cover) / 지우기(DELETE)
   /api/recordings         걸음 기록 목록(+점검 판정) / 기록 zip 올리기(POST, ?name=) → music/data에 넣고 점검
   /api/recordings/<이름>/check  걸음 기록 앱의 점검 도구(walk_recorder/tools/check_session.py) 결과
+  /api/albums/<id>/tracks/<번호>  곡 하나 지우기(DELETE)
+  /api/mine, /api/mine/<id>, .../songs[/<곡>]  나만의 보관함(모음집 만들기·이름·지우기, 곡 담기·옮기기·빼기) — library_store.py
+  /api/settings           앱 설정(가짜 기록 보기, 동시에 만들 곡 수) + 저장 공간 + 폰에서 열 주소
+  /api/shortcut, /api/shutdown, /api/ping   바로가기 만들기 · 앱(서버) 끄기 · 서버 살아 있나(launch.py)
+  /manifest.webmanifest, /sw.js             설치형 웹앱(앱 창으로 열기)
 """
 import argparse
 import base64
@@ -41,11 +46,26 @@ sys.path.insert(0, PERIOD)
 
 from periodmusic import collect, periods as P  # noqa: E402
 
+import library_store as LS  # noqa: E402
+
 mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 mimetypes.add_type("audio/mpeg", ".mp3")
 mimetypes.add_type("audio/midi", ".mid")
 _lock = threading.Lock()
 _sources_cache = {}
+_httpd = None
+
+
+def console_python():
+    """하위 프로세스용 파이썬. 앱 바로가기는 창 없는 pythonw로 서버를 띄울 수 있는데,
+    pythonw는 출력 창이 없어 곡 만들기·점검의 출력(오류 메시지)이 사라지므로 같은 폴더의 python.exe를 쓴다."""
+    exe = sys.executable
+    if os.path.basename(exe).lower() == "pythonw.exe":
+        alt = os.path.join(os.path.dirname(exe), "python.exe")
+        if os.path.isfile(alt):
+            return alt
+    return exe
 
 
 def load_records(demo):
@@ -99,6 +119,8 @@ def album_list():
     if not os.path.isdir(LIBRARY):
         return out
     for name in os.listdir(LIBRARY):
+        if name.startswith("_"):                          # _mine(나만의 보관함), _checks(점검 결과)
+            continue
         p = os.path.join(LIBRARY, name, "album.json")
         if os.path.isfile(p):
             try:
@@ -128,8 +150,8 @@ def new_album(req):
              "tracks": [], "done": 0, "total": 0, "cover": None}
     write_json(os.path.join(adir, "album.json"), album)
     log = open(os.path.join(adir, "make.log"), "w", encoding="utf-8")
-    cmd = [sys.executable, os.path.join(HERE, "make_album.py"), "--album-dir", adir, "--scope", scope,
-           "--target", target, "--genre", genre] + (["--demo"] if demo else [])
+    cmd = [console_python(), os.path.join(HERE, "make_album.py"), "--album-dir", adir, "--scope", scope,
+           "--target", target, "--genre", genre, "--workers", str(LS.load_settings()["workers"])] + (["--demo"] if demo else [])
     subprocess.Popen(cmd, cwd=HERE, stdout=log, stderr=subprocess.STDOUT,
                      env=dict(os.environ, PYTHONIOENCODING="utf-8"),
                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -192,7 +214,7 @@ def run_check(name):
     except (OSError, ValueError):
         pass
     try:
-        p = subprocess.run([sys.executable, CHECKER, path], cwd=ROOT, capture_output=True, timeout=300,
+        p = subprocess.run([console_python(), CHECKER, path], cwd=ROOT, capture_output=True, timeout=300,
                            env=dict(os.environ, PYTHONIOENCODING="utf-8"),
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         text = (p.stdout or b"").decode("utf-8", "replace") + (p.stderr or b"").decode("utf-8", "replace")
@@ -273,11 +295,62 @@ def safe_join(base, *parts):
     return p
 
 
+# ---------------------------------------------------------------- 폰 연결 코드
+# --lan으로 켜면 같은 와이파이의 다른 기기도 열 수 있다. 곡·앨범 지우기 같은 API와 걸음 기록(GPS)이 있으므로
+# 이 PC가 아닌 기기는 6자리 연결 코드를 알아야 쓸 수 있다. 코드는 library/phone_code.txt(설정 화면에 보임).
+CODE_FILE = os.path.join(LIBRARY, "phone_code.txt")
+GUARDED = ("/api/", "/library/", "/files/")
+_bad_code = {}                                            # 기기 주소 → (틀린 횟수, 막힌 끝 시각)
+
+
+def phone_code():
+    try:
+        c = open(CODE_FILE, encoding="utf-8").read().strip()
+        if re.fullmatch(r"\d{6}", c):
+            return c
+    except OSError:
+        pass
+    import secrets
+    c = f"{secrets.randbelow(10 ** 6):06d}"
+    os.makedirs(LIBRARY, exist_ok=True)
+    open(CODE_FILE, "w", encoding="utf-8").write(c)
+    return c
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "Walkrawing/0.1"
 
     def log_message(self, fmt, *args):
         pass
+
+    def _local(self):
+        return self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+    def _given_code(self, q):
+        """헤더(X-Walkrawing-Code, 폰 앱) · 주소의 ?code= · 쿠키(wcode, 폰 브라우저) 중 하나."""
+        c = self.headers.get("X-Walkrawing-Code") or (q.get("code") or [""])[0]
+        if not c:
+            m = re.search(r"(?:^|;\s*)wcode=(\d{6})", self.headers.get("Cookie") or "")
+            c = m.group(1) if m else ""
+        return c
+
+    def _allowed(self, path, q):
+        if self._local() or path == "/api/ping" or not path.startswith(GUARDED):
+            return True
+        ip = self.client_address[0]
+        with _lock:                                       # 틀린 코드를 10번 넘게 보내면 그 기기는 10분 동안 막는다(코드 맞히기 방지)
+            n, until = _bad_code.get(ip, (0, 0.0))
+            if until > time.time():
+                return False
+        if self._given_code(q) == phone_code():
+            return True
+        with _lock:
+            n += 1
+            _bad_code[ip] = (0, time.time() + 600) if n >= 10 else (n, 0.0)
+        return False
+
+    def _deny(self):
+        return self._json({"error": "연결 코드가 필요합니다(PC 앱의 설정 > 폰 연결 코드)", "need_code": True}, 401)
 
     def _json(self, obj, code=200):
         data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
@@ -288,7 +361,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def _file(self, path):
+    def _file(self, path, cookie=None):
         if not os.path.isfile(path):
             return self.send_error(404)
         size = os.path.getsize(path)
@@ -312,6 +385,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(end - start + 1))
         self.send_header("Cache-Control", "no-cache")
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
         self.end_headers()
         with open(path, "rb") as f:
             f.seek(start)
@@ -334,8 +409,26 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         path, q = unquote(u.path), parse_qs(u.query)
         try:
+            if not self._allowed(path, q):
+                return self._deny()
             if path in ("/", "/index.html"):
-                return self._file(os.path.join(WEB, "index.html"))
+                # 폰 브라우저·폰 앱의 표지 편집 화면은 /?code=123456 으로 열고, 맞으면 쿠키로 기억한다
+                ok = (q.get("code") or [""])[0] == phone_code()
+                cookie = f"wcode={phone_code()}; Path=/; Max-Age=31536000; SameSite=Lax" if ok else None
+                return self._file(os.path.join(WEB, "index.html"), cookie)
+            if path in ("/manifest.webmanifest", "/sw.js"):  # 설치형 웹앱(PWA): 맨 위 경로에 있어야 앱 전체를 맡는다
+                return self._file(os.path.join(WEB, path[1:]))
+            if path == "/api/ping":                       # 폰 앱이 같은 와이파이에서 PC를 찾을 때 쓴다
+                return self._json({"ok": True, "app": "walkrawing", "name": socket.gethostname(), "port": _server_opts["port"],
+                                   "code_ok": self._local() or self._given_code(q) == phone_code()})
+            if path == "/api/settings":
+                extra = {"phone_code": phone_code()} if self._local() else {}
+                return self._json(dict(LS.load_settings(), lan=lan_info(), storage=LS.storage_info(), **extra))
+            if path == "/api/mine":
+                return self._json(LS.list_mine())
+            m = re.match(r"^/api/mine/([^/]+)$", path)
+            if m:
+                return self._json(LS.get_mine(m.group(1)))
             if path.startswith("/web/"):
                 return self._file(safe_join(WEB, path[5:]))
             if path.startswith("/cover_studio/"):
@@ -370,6 +463,10 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         path = unquote(u.path)
         try:
+            if not self._allowed(path, parse_qs(u.query)):
+                return self._deny()
+            if path in ("/api/shortcut", "/api/shutdown") and not self._local():
+                return self._json({"error": "이 PC에서만 할 수 있습니다"}, 403)
             if path == "/api/albums":
                 return self._json(new_album(self._body()))
             if path == "/api/recordings":                 # 본문 = zip 그대로, ?name=파일이름.zip
@@ -380,20 +477,56 @@ class Handler(BaseHTTPRequestHandler):
             m = re.match(r"^/api/albums/([^/]+)/cover$", path)
             if m:
                 return self._json(save_cover(m.group(1), self._body()))
+            if path == "/api/settings":
+                return self._json(LS.save_settings(self._body()))
+            if path == "/api/mine":                       # 새 모음집 {name}
+                return self._json(LS.create_mine(self._body().get("name")))
+            m = re.match(r"^/api/mine/([^/]+)$", path)    # 이름 바꾸기 {name}
+            if m:
+                return self._json(LS.rename_mine(m.group(1), self._body().get("name")))
+            m = re.match(r"^/api/mine/([^/]+)/songs$", path)   # 곡 담기/옮기기 {album, order, move}
+            if m:
+                b = self._body()
+                return self._json(LS.add_song(m.group(1), b["album"], b["order"], bool(b.get("move"))))
+            if path == "/api/shortcut":                   # 바탕화면·시작 메뉴에 앱 바로가기
+                import launch
+                return self._json(launch.make_shortcuts())
+            if path == "/api/shutdown":                   # 설정 > 앱 끄기(뒤에서 돌던 서버까지)
+                threading.Thread(target=lambda: (time.sleep(0.3), _httpd and _httpd.shutdown()), daemon=True).start()
+                return self._json({"ok": True})
             return self.send_error(404)
+        except FileNotFoundError as e:
+            return self._json({"error": str(e)}, 404)
         except (ValueError, KeyError) as e:
             return self._json({"error": str(e)}, 400)
         except Exception as e:                            # noqa: BLE001
             return self._json({"error": str(e)}, 500)
 
     def do_DELETE(self):
-        m = re.match(r"^/api/albums/([^/]+)$", unquote(urlparse(self.path).path))
-        if not m:
+        u = urlparse(self.path)
+        path = unquote(u.path)
+        try:
+            if not self._allowed(path, parse_qs(u.query)):
+                return self._deny()
+            m = re.match(r"^/api/albums/([^/]+)$", path)  # 앨범(노래 모음) 지우기
+            if m:
+                return self._json(LS.delete_album(m.group(1)))
+            m = re.match(r"^/api/albums/([^/]+)/tracks/(\d+)$", path)   # 앨범의 곡 하나 지우기
+            if m:
+                return self._json(LS.delete_track(m.group(1), int(m.group(2))))
+            m = re.match(r"^/api/mine/([^/]+)$", path)    # 모음집 지우기
+            if m:
+                return self._json(LS.delete_mine(m.group(1)))
+            m = re.match(r"^/api/mine/([^/]+)/songs/([^/]+)$", path)    # 모음집에서 곡 빼기(파일도 지움)
+            if m:
+                return self._json(LS.remove_song(m.group(1), m.group(2)))
             return self.send_error(404)
-        adir = safe_join(LIBRARY, m.group(1))
-        if os.path.isdir(adir):
-            shutil.rmtree(adir, ignore_errors=True)
-        return self._json({"deleted": m.group(1)})
+        except FileNotFoundError as e:
+            return self._json({"error": str(e)}, 404)
+        except (ValueError, KeyError) as e:
+            return self._json({"error": str(e)}, 400)
+        except Exception as e:                            # noqa: BLE001
+            return self._json({"error": str(e)}, 500)
 
 
 def main():
@@ -411,8 +544,10 @@ def main():
     host = "0.0.0.0" if a.lan else "127.0.0.1"
     if a.lan:
         print("폰에서 열기(같은 와이파이): " + ", ".join(lan_info()["urls"]))
-    print(f"Walkrawing 앱: http://127.0.0.1:{a.port}/  (끄려면 Ctrl+C)")
-    ThreadingHTTPServer((host, a.port), Handler).serve_forever()
+    print(f"Walkrawing 앱: http://127.0.0.1:{a.port}/  (끄려면 Ctrl+C)", flush=True)
+    global _httpd
+    _httpd = ThreadingHTTPServer((host, a.port), Handler)
+    _httpd.serve_forever()
 
 
 if __name__ == "__main__":
