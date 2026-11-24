@@ -95,8 +95,9 @@ object SoundTest {
         val genre = nextGenre(ctx)
         prefs(ctx).edit().putInt("next", (GENRES.indexOf(genre) + 1) % GENRES.size).apply()
         val sessions = Uploads.sessions(ctx).filter { Uploads.finished(it) }.sortedBy { it.dir.name }
-        val s = sessions.lastOrNull() ?: error("끝난 걸음 기록이 없습니다. 먼저 걸음을 기록하세요.")
-        val zip = SessionStore(sessionsRoot(ctx)).exportZip(s.dir, exportsDir(ctx))
+        val s = sessions.lastOrNull()
+        val example = if (s == null) Examples.names(ctx).lastOrNull() ?: error("끝난 걸음 기록이 없습니다. 먼저 걸음을 기록하세요.") else null
+        val zip = if (s != null) SessionStore(sessionsRoot(ctx)).exportZip(s.dir, exportsDir(ctx)) else Examples.file(ctx, example!!)
         val a = Analysis.analyze(zip)
         val day = a.day ?: error("기록에서 걸음 구간을 찾지 못했습니다.")
         val tAnalyze = ms()

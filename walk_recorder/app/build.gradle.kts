@@ -57,4 +57,10 @@ val copyCoverStudio by tasks.registering(Copy::class) {
     }
     into(layout.buildDirectory.dir("generated/coverAssets/cover_studio"))
 }
-tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(copyCoverStudio) }
+// 예시 걸음 기록(2026-11-24 사용자 지시): 저장소의 music/data에 있는 실제 기록 zip을 앱에 넣는다. GPS가 있어 저장소에는 없고 빌드할 때만 복사
+// (이 PC에 music/data가 없으면 예시 없이 빌드된다). 앱은 Examples.kt가 assets/examples를 읽는다
+val copyExampleRecords by tasks.registering(Copy::class) {
+    from(rootProject.layout.projectDirectory.dir("../music/data")) { include("*.zip") }
+    into(layout.buildDirectory.dir("generated/coverAssets/examples"))
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(copyCoverStudio, copyExampleRecords) }

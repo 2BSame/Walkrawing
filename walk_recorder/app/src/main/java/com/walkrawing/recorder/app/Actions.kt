@@ -19,13 +19,16 @@ object Actions {
     fun albumMenu(act: AppActivity, a: Album): List<Pair<String, () -> Unit>> = listOf(
         (if (a.doneTracks.isEmpty()) "!" else "") + "▶ 전체 재생" to { act.let { Player.play(it, a.doneTracks.map { t -> Player.songOf(it, a, t) }) } },
         "앨범 열기" to { act.push(AlbumScreen(act, a.id)) },
-        (if (Offline.has(act, a.id)) "폰에서 지우기(받은 곡)" else "폰에 받기") to { if (Offline.has(act, a.id)) removeOffline(act, a) else download(act, a) },
+    ) + (if (PC_FEATURES && !a.id.startsWith("phone_"))
+        listOf((if (Offline.has(act, a.id)) "폰에서 지우기(받은 곡)" else "폰에 받기") to { if (Offline.has(act, a.id)) removeOffline(act, a) else download(act, a) })
+        else emptyList()) + listOf(
         (if (a.making || !(Library.online || a.id.startsWith("phone_"))) "!" else "") + "앨범 삭제" to { deleteAlbum(act, a) },
     )
 
     fun trackMenu(act: AppActivity, a: Album, t: Track): List<Pair<String, () -> Unit>> = listOf(
         (if (!t.done) "!" else "") + "▶ 재생" to { Player.play(act, listOf(Player.songOf(act, a, t))) },
-        (if (!t.done || !Library.online || a.id.startsWith("phone_")) "!" else "") + "나만의 보관함으로…" to { toMine(act, a, t) },
+    ) + (if (PC_FEATURES) listOf((if (!t.done || !Library.online || a.id.startsWith("phone_")) "!" else "") + "나만의 보관함으로…" to { toMine(act, a, t) })
+        else emptyList()) + listOf(
         (if (a.making || !(Library.online || a.id.startsWith("phone_"))) "!" else "") + "곡 삭제" to { deleteTrack(act, a, t) },
     )
 
@@ -36,7 +39,7 @@ object Actions {
     )
 
     fun deleteTrack(act: AppActivity, a: Album, t: Track) =
-        confirm(act, "곡을 지울까요?", "'${t.title}' 곡 파일을 PC에서 지웁니다. 되돌릴 수 없습니다. 나만의 보관함에 담아 둔 같은 곡은 남습니다.", "곡 삭제", true) {
+        confirm(act, "곡을 지울까요?", if (a.id.startsWith("phone_")) "'${t.title}' 곡 파일을 폰에서 지웁니다. 되돌릴 수 없습니다." else "'${t.title}' 곡 파일을 PC에서 지웁니다. 되돌릴 수 없습니다. 나만의 보관함에 담아 둔 같은 곡은 남습니다.", "곡 삭제", true) {
             act.run("곡을 지웠습니다.") {
                 if (a.id.startsWith("phone_")) Offline.removeTrack(act, a, t) else Pc.delete("/api/albums/${a.id}/tracks/${t.order}")
                 Player.drop(act) { it.ownerAlbum == a.id && it.ownerOrder == t.order }
@@ -44,7 +47,7 @@ object Actions {
         }
 
     fun deleteAlbum(act: AppActivity, a: Album) =
-        confirm(act, "앨범을 지울까요?", "'${a.title}' 앨범의 곡 ${a.tracks.size}개와 표지를 PC에서 모두 지웁니다(폰에 받은 곡도 지움). 되돌릴 수 없습니다. 나만의 보관함에 담아 둔 곡은 남습니다.", "앨범 삭제", true) {
+        confirm(act, "앨범을 지울까요?", if (a.id.startsWith("phone_")) "'${a.title}' 앨범의 곡 ${a.tracks.size}개와 표지를 폰에서 모두 지웁니다. 되돌릴 수 없습니다." else "'${a.title}' 앨범의 곡 ${a.tracks.size}개와 표지를 PC에서 모두 지웁니다(폰에 받은 곡도 지움). 되돌릴 수 없습니다. 나만의 보관함에 담아 둔 곡은 남습니다.", "앨범 삭제", true) {
             act.run("앨범을 지웠습니다.") {
                 if (!a.id.startsWith("phone_")) Pc.delete("/api/albums/${a.id}")
                 Offline.remove(act, a.id)

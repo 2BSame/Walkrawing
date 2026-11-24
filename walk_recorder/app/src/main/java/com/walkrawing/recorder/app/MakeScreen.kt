@@ -25,6 +25,7 @@ class MakeScreen(act: AppActivity) : Screen(act) {
     )
 
     override fun onShown() {
+        if (!PC_FEATURES) return
         act.scope.launch {
             Library.refreshSettings()
             val demo = Library.settings.optBoolean("demo")
@@ -35,8 +36,10 @@ class MakeScreen(act: AppActivity) : Screen(act) {
     }
 
     override fun build(): View = page("만들기") {
-        val tab = sub ?: "songs"
-        add(segment(act, listOf("songs" to "곡 만들기", "phone" to "폰에서 만들기", "records" to "걸음 기록"), tab) { sub = it; act.redraw() })
+        val tab = (sub ?: if (PC_FEATURES) "songs" else "phone").let { if (!PC_FEATURES && it == "songs") "phone" else it }
+        val tabs = if (PC_FEATURES) listOf("songs" to "곡 만들기", "phone" to "폰에서 만들기", "records" to "걸음 기록")
+                   else listOf("phone" to "곡 만들기", "records" to "걸음 기록")
+        add(segment(act, tabs, tab) { sub = it; act.redraw() })
         connectionBanner(act)?.let { add(it) }
         when (tab) { "records" -> records(this); "phone" -> phone(this); else -> songs(this) }
     }
@@ -82,7 +85,7 @@ class MakeScreen(act: AppActivity) : Screen(act) {
 
     private fun phone(box: android.widget.LinearLayout) = with(box) {
         loadPhone()
-        add(hint(act, "PC 없이 이 폰에서 곡을 만듭니다(작곡 → FluidSynth → MP3). 곡은 폰에 저장되어 보관함에서 듣습니다. 표지는 아직 없습니다. 곡 하나에 수십 초 걸립니다."))
+        add(hint(act, (HINT[scope] ?: "") + " 장르는 곡마다 랜덤입니다(pop 최소 2곡, 나머지는 느낌이 겹치지 않게). 곡은 이 폰에서 만들어 보관함에 저장되고, 다 만들면 표지를 고릅니다. 곡 하나에 수십 초 걸립니다."))
         add(segment(act, SCOPES.entries.map { it.key to it.value }, scope) { scope = it; target = null; act.redraw() })
         val list = phoneCards?.get(scope)
         phoneBusy?.let { add(hint(act, it)) }
@@ -96,7 +99,7 @@ class MakeScreen(act: AppActivity) : Screen(act) {
                 setOnClickListener { target = c.id; act.redraw() }
             })
         }
-        add(button(act, if (phoneBusy != null) "만드는 중…" else "폰에서 곡 만들기", primary = true) { makeOnPhone() }
+        add(button(act, if (phoneBusy != null) "만드는 중…" else if (PC_FEATURES) "폰에서 곡 만들기" else "곡 만들기", primary = true) { makeOnPhone() }
             .apply { isEnabled = target != null && phoneBusy == null; alpha = if (isEnabled) 1f else .45f })
     }
 
@@ -143,7 +146,7 @@ class MakeScreen(act: AppActivity) : Screen(act) {
     private fun records(box: android.widget.LinearLayout) = with(box) {
         add(button(act, "걸음 재기(기록 화면 열기)", primary = true) { act.startActivity(Intent(act, MainActivity::class.java)) })
         add(hint(act, "기록 시작을 누르고 걸은 뒤 정지하면 저장됩니다. 화면을 꺼도 계속 기록됩니다."))
-        add(CheckBox(act).apply {
+        if (PC_FEATURES) add(CheckBox(act).apply {
             text = "기록이 끝나면 PC로 자동으로 올리기"; setTextColor(C.TEXT); isChecked = Uploads.auto
             setOnCheckedChangeListener { _, v -> Uploads.auto = v }
         })
@@ -158,10 +161,10 @@ class MakeScreen(act: AppActivity) : Screen(act) {
                 setPadding(act.dp(12), act.dp(10), act.dp(10), act.dp(10))
                 add(vbox(act) {
                     add(text(act, s.name.removePrefix("walk_").replace('_', ' '), 15f, bold = true))
-                    val state = when { !Uploads.finished(s) -> "기록 중"; sent -> "PC에 올림"; else -> "아직 안 올림" }
+                    val state = when { !Uploads.finished(s) -> "기록 중"; !PC_FEATURES -> "기록 끝남"; sent -> "PC에 올림"; else -> "아직 안 올림" }
                     add(hint(act, "${s.meta?.status ?: "?"} · ${"%.1f".format(s.sizeBytes / 1e6)}MB · $state"))
                 }, 0, -2, 1f)
-                if (Uploads.finished(s)) add(button(act, if (sent) "다시 올리기" else "PC로 올리기", primary = !sent) { btn ->
+                if (PC_FEATURES && Uploads.finished(s)) add(button(act, if (sent) "다시 올리기" else "PC로 올리기", primary = !sent) { btn ->
                     btn.isEnabled = false
                     act.scope.launch {
                         val r = runCatching { Uploads.upload(act, s) }
@@ -170,6 +173,15 @@ class MakeScreen(act: AppActivity) : Screen(act) {
                     }
                 }, -2)
             })
+        }
+        if (!PC_FEATURES) {
+            val ex = Examples.names(act)
+            if (ex.isNotEmpty()) {
+                add(section(act, "예시 걸음 기록"))
+                add(hint(act, "앱에 들어 있는 예시 기록입니다. 곡 만들기·영상에서 폰의 기록과 똑같이 쓸 수 있습니다."))
+                ex.forEach { add(text(act, it.removeSuffix(".zip"), 14f, C.MUTED)) }
+            }
+            return@with
         }
         add(section(act, "PC에 있는 걸음 기록"))
         val pr = pcRecs

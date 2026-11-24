@@ -30,8 +30,8 @@ class SettingsScreen(act: AppActivity) : Screen(act) {
     }
 
     override fun build(): View = page("설정") {
-        // ---------------------------------------------------------------- PC 연결
-        add(group("PC 연결") {
+        // ---------------------------------------------------------------- PC 연결(PC_FEATURES일 때만)
+        if (PC_FEATURES) add(group("PC 연결") {
             add(hint(act, "곡은 PC가 만듭니다. PC에서 Walkrawing을 'launch.py --lan'으로 켜고, 폰과 PC가 같은 와이파이에 있어야 합니다. " +
                 "연결 코드는 PC 앱의 설정 > 폰 연결 코드에 있습니다."))
             add(text(act, when { !Pc.configured -> "연결 안 함"; Library.online -> "연결됨: ${Pc.base}"; else -> "연결 안 됨: ${Pc.base} (${Library.lastError ?: ""})" },
@@ -50,7 +50,7 @@ class SettingsScreen(act: AppActivity) : Screen(act) {
         })
         // ---------------------------------------------------------------- 곡 만들기(PC 설정)
         val s = Library.settings
-        add(group("곡 만들기") {
+        if (PC_FEATURES) add(group("곡 만들기") {
             if (!Library.online) add(hint(act, "PC에 연결되면 바꿀 수 있습니다."))
             add(text(act, "동시에 만들 곡 수", 14f, bold = true))
             add(Spinner(act).apply {
@@ -71,7 +71,7 @@ class SettingsScreen(act: AppActivity) : Screen(act) {
             add(hint(act, "장르는 곡마다 8장르(pop·lofi·jazz·앰비언트·밤 시티팝·보사노바·DnB·풍악) 중 랜덤. pop은 최소 2곡, 나머지는 느낌이 겹치지 않게 고릅니다."))
         })
         // ---------------------------------------------------------------- 걸음 기록
-        add(group("걸음 기록") {
+        if (PC_FEATURES) add(group("걸음 기록") {
             add(CheckBox(act).apply {
                 text = "기록이 끝나면 PC로 자동으로 올리기"; setTextColor(C.TEXT); isChecked = Uploads.auto
                 setOnCheckedChangeListener { _, v -> Uploads.auto = v }
@@ -79,22 +79,23 @@ class SettingsScreen(act: AppActivity) : Screen(act) {
         })
         // ---------------------------------------------------------------- 저장 공간
         add(group("저장 공간") {
-            add(hint(act, "폰에 받은 곡: ${"%.1f".format(Offline.bytes(act) / 1e6)}MB (앨범 ${Offline.albums(act).size}개)"))
-            add(button(act, "폰에 받은 곡 모두 지우기", danger = true) {
-                confirm(act, "폰에 받은 곡을 모두 지울까요?", "PC의 앨범은 그대로입니다.", "지우기") { Offline.removeAll(act); act.redraw() }
+            add(hint(act, (if (PC_FEATURES) "폰에 받은 곡: " else "폰의 앨범: ") + "${"%.1f".format(Offline.bytes(act) / 1e6)}MB (앨범 ${Offline.albums(act).size}개)"))
+            add(button(act, if (PC_FEATURES) "폰에 받은 곡 모두 지우기" else "폰의 앨범 모두 지우기", danger = true) {
+                confirm(act, if (PC_FEATURES) "폰에 받은 곡을 모두 지울까요?" else "폰의 앨범을 모두 지울까요?",
+                    if (PC_FEATURES) "PC의 앨범은 그대로입니다." else "만든 곡과 표지를 모두 지웁니다. 되돌릴 수 없습니다.", "지우기") { Offline.removeAll(act); act.redraw() }
             })
             val st = s.optJSONObject("storage")
-            if (st != null) add(hint(act, "PC 보관함: 앨범 ${st.optInt("albums")}개(곡 ${st.optInt("tracks")}개) · 나만의 보관함 ${st.optInt("mine")}개(곡 ${st.optInt("mine_songs")}개) · ${"%.0f".format(st.optLong("bytes") / 1e6)}MB"))
+            if (PC_FEATURES && st != null) add(hint(act, "PC 보관함: 앨범 ${st.optInt("albums")}개(곡 ${st.optInt("tracks")}개) · 나만의 보관함 ${st.optInt("mine")}개(곡 ${st.optInt("mine_songs")}개) · ${"%.0f".format(st.optLong("bytes") / 1e6)}MB"))
         })
         // ---------------------------------------------------------------- 소리 엔진 시험(2-5 진행 중)
         add(group("폰에서 곡 만들기 시험") {
-            add(hint(act, "PC 없이 이 폰에서 마지막 걸음 기록으로 곡을 만들어 들어 봅니다(작곡 → FluidSynth → MP3). " +
+            add(hint(act, "이 폰의 마지막 걸음 기록(없으면 예시 기록)으로 곡을 만들어 들어 봅니다(작곡 → FluidSynth → MP3). " +
                 "장르별 믹스 처리(로파이 질감·신스·도시 소음·국악 녹음 등)까지 거칩니다. 누를 때마다 장르가 바뀝니다."))
             add(button(act, if (testing) "만드는 중…" else "만들어 듣기: ${SoundTest.nextGenre(act)}", primary = true) { soundTest() }.apply { isEnabled = !testing })
             testResult?.let { add(hint(act, it)) }
         })
         add(group("앱") {
-            add(hint(act, "Walkrawing ${BuildConfig.VERSION_NAME} · 걸음 기록 + 곡 만들기(1단계: 곡은 PC가 만듦)"))
+            add(hint(act, "Walkrawing ${BuildConfig.VERSION_NAME} · 걸음 기록 + 곡·표지·영상 만들기(모두 이 폰에서)"))
         })
     }
 

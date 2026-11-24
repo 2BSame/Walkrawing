@@ -25,6 +25,7 @@ object Library {
     private fun changed() = listeners.toList().forEach { it() }
 
     suspend fun refresh(context: Context) {
+        if (!PC_FEATURES) { albums = Offline.albums(context); mine = emptyList(); online = false; lastError = null; changed(); return }
         try {
             albums = Album.list(Pc.getArray("/api/albums"))
             mine = Mine.list(Pc.getArray("/api/mine"))
@@ -42,12 +43,13 @@ object Library {
     }
 
     suspend fun refreshSettings(): JSONObject {
+        if (!PC_FEATURES) return settings
         settings = runCatching { Pc.getJson("/api/settings") }.getOrElse { JSONObject() }
         return settings
     }
 
     suspend fun album(context: Context, id: String): Album? =
-        runCatching { Album.of(Pc.getJson("/api/albums/$id")) }.getOrNull() ?: Offline.album(context, id)
+        if (!PC_FEATURES) Offline.album(context, id) else runCatching { Album.of(Pc.getJson("/api/albums/$id")) }.getOrNull() ?: Offline.album(context, id)
 
     fun replace(a: Album) { albums = albums.map { if (it.id == a.id) a else it }; changed() }
     fun drop(id: String) { albums = albums.filter { it.id != id }; changed() }

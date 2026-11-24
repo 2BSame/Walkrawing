@@ -26,6 +26,12 @@ import org.json.JSONObject
  * 6자리 연결 코드로 붙는다. 코드는 PC 앱의 설정 > 폰 연결 코드에 있고, 요청마다 X-Walkrawing-Code 헤더로 보낸다.
  * PC는 `launch.py --lan`(또는 server.py --lan)으로 켜져 있어야 폰에서 보인다.
  */
+/**
+ * PC 연결 기능 스위치(2026-11-24 사용자 지시: 폰 혼자 쓰는 앱으로 PC 경고·상태·연결 화면을 모두 숨긴다).
+ * false면 PC에 접속하지 않고 PC 관련 화면·버튼·안내를 그리지 않는다. 코드는 남겨 두어 true로 다시 켤 수 있다.
+ */
+const val PC_FEATURES = false
+
 object Pc {
     private lateinit var prefs: SharedPreferences
 

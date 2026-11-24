@@ -52,10 +52,22 @@ object PhoneMaker {
     private fun toRecord(ctx: Context, s: SessionInfo): Period.Record? = cache.getOrPut(s.name) {
         val zip = SessionStore(sessionsRoot(ctx)).exportZip(s.dir, exportsDir(ctx))
         try {
-            val a = Analysis.analyze(zip)
-            val start = a.start ?: s.name.removePrefix("walk_").let {
+            recordOf(zip, s.name, s.name.removePrefix("walk_").let {
                 runCatching { LocalDateTime.parse(it, DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")) }.getOrNull()
-            } ?: return@getOrPut null
+            })
+        } finally { zip.delete() }
+    }
+
+    /** 앱에 든 예시 기록(Examples). 파일 이름의 날짜·시각(…2026-11-17_01-11-30)을 시작 시각 대신 쓸 수 있다 */
+    private fun exampleRecord(ctx: Context, name: String): Period.Record? = cache.getOrPut(Examples.key(name)) {
+        val m = Regex("""(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})""").find(name)
+        recordOf(Examples.file(ctx, name), Examples.key(name), m?.let { "${it.groupValues[1]} ${it.groupValues[2]}:${it.groupValues[3]}:${it.groupValues[4]}" })
+    }
+
+    private fun recordOf(zip: File, source: String, fallbackStart: String?): Period.Record? {
+        run {
+            val a = Analysis.analyze(zip)
+            val start = a.start ?: fallbackStart ?: return null
             val day = a.day
             val segs = a.segments
             val amps = segs.indices.map { k ->
@@ -64,8 +76,8 @@ object PhoneMaker {
                 val pick = if (v.size > 80) List(80) { v[Math.rint(it * (v.size - 1) / 79.0).toInt()] } else v
                 pick.map { com.walkrawing.engine.Signal.pyRound(it, 4) }
             }
-            Period.Record(a.label, start, a.startHour, day, if (day == null) emptyList() else segs, if (day == null) emptyList() else amps, s.name, gpsPath(a))
-        } finally { zip.delete() }
+            return Period.Record(a.label, start, a.startHour, day, if (day == null) emptyList() else segs, if (day == null) emptyList() else amps, source, gpsPath(a))
+        }
     }
 
     /** 걸음 3D 영상용 GPS 경로(정리된 위치, 시간은 ms) */
@@ -76,7 +88,8 @@ object PhoneMaker {
 
     /** 끝난 기록을 모두 분석한다(오래 걸림: 백그라운드에서) */
     fun records(ctx: Context): List<Period.Record> =
-        Uploads.sessions(ctx).filter { Uploads.finished(it) }.mapNotNull { runCatching { toRecord(ctx, it) }.getOrNull() }.sortedBy { it.start }
+        (Uploads.sessions(ctx).filter { Uploads.finished(it) }.mapNotNull { runCatching { toRecord(ctx, it) }.getOrNull() } +
+            Examples.names(ctx).mapNotNull { runCatching { exampleRecord(ctx, it) }.getOrNull() }).sortedBy { it.start }
 
     /** 하루·주간·월간 카드: 기록이 있는 날/주/달 */
     class Card(val id: String, val title: String)

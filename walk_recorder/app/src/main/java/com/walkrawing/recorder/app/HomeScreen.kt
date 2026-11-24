@@ -17,9 +17,9 @@ class HomeScreen(act: AppActivity) : Screen(act) {
     override fun build(): View = page(greet()) {
         connectionBanner(act)?.let { add(it) }
         val songs = Library.albums.sumOf { it.doneTracks.size }
-        add(hint(act, "앨범 ${Library.albums.size}개 · 곡 ${songs}개 · 나만의 보관함 ${Library.mine.sumOf { it.songs.size }}곡"))
+        add(hint(act, "앨범 ${Library.albums.size}개 · 곡 ${songs}개" + if (PC_FEATURES) " · 나만의 보관함 ${Library.mine.sumOf { it.songs.size }}곡" else ""))
         add(hbox(act, 10) {
-            add(button(act, "＋ 곡 만들기", primary = true) { act.select("make", "songs") }, 0, -2, 1f)
+            add(button(act, "＋ 곡 만들기", primary = true) { act.select("make", if (PC_FEATURES) "songs" else "phone") }, 0, -2, 1f)
             add(button(act, "걸음 재기") { act.startActivity(Intent(act, MainActivity::class.java)) }, 0, -2, 1f)
         })
 
@@ -29,8 +29,8 @@ class HomeScreen(act: AppActivity) : Screen(act) {
             jobs.forEach { add(jobCard(act, it)) }
         }
 
-        add(section(act, if (Library.online) "최근 앨범" else "폰에 받은 앨범", "보관함 ›") { act.select("library", "albums") })
-        if (Library.albums.isEmpty()) add(hint(act, if (Library.online) "아직 만든 앨범이 없습니다. '곡 만들기'로 시작하세요." else "폰에 받은 앨범이 없습니다."))
+        add(section(act, if (Library.online || !PC_FEATURES) "최근 앨범" else "폰에 받은 앨범", "보관함 ›") { act.select("library", "albums") })
+        if (Library.albums.isEmpty()) add(hint(act, if (Library.online || !PC_FEATURES) "아직 만든 앨범이 없습니다. '곡 만들기'로 시작하세요." else "폰에 받은 앨범이 없습니다."))
         else add(row(act, Library.albums.take(8).map { albumCard(act, it, 150) }))
 
         if (Library.online) {
@@ -42,12 +42,17 @@ class HomeScreen(act: AppActivity) : Screen(act) {
         val sessions = Uploads.sessions(act).take(3)
         if (sessions.isEmpty()) add(hint(act, "아직 잰 기록이 없습니다. '걸음 재기'를 누르세요."))
         val up = Uploads.uploaded()
-        sessions.forEach { s -> add(text(act, "${s.name.removePrefix("walk_").replace('_', ' ')} · ${if (s.name in up) "PC에 올림" else if (Uploads.finished(s)) "아직 안 올림" else "기록 중"}", 14f, C.MUTED)) }
+        sessions.forEach { s ->
+            val state = if (!Uploads.finished(s)) "기록 중" else if (!PC_FEATURES) "기록 끝남" else if (s.name in up) "PC에 올림" else "아직 안 올림"
+            add(text(act, "${s.name.removePrefix("walk_").replace('_', ' ')} · $state", 14f, C.MUTED))
+        }
+        if (!PC_FEATURES && Examples.names(act).isNotEmpty()) add(hint(act, "예시 기록 ${Examples.names(act).size}개가 들어 있어, 아직 걷지 않았어도 곡과 영상을 만들어 볼 수 있습니다."))
     }
 }
 
 /** PC 연결 상태 안내(연결이 잘 되면 null) */
 fun connectionBanner(act: AppActivity): View? {
+    if (!PC_FEATURES) return null
     val msg = when {
         !Pc.configured -> "PC에 연결하지 않았습니다. 설정 > PC 연결에서 PC를 찾아 연결 코드를 적으세요."
         !Library.online -> "PC에 연결되지 않습니다(${Library.lastError ?: ""}). 폰에 받은 곡만 보입니다. PC에서 Walkrawing을 --lan으로 켜고 같은 와이파이인지 확인하세요."

@@ -11,8 +11,8 @@ class LibraryScreen(act: AppActivity) : Screen(act) {
     override fun signature() = sigAlbums() + sigMine()
 
     override fun build(): View = page("보관함") {
-        val tab = sub ?: "albums"
-        add(segment(act, listOf("albums" to "앨범", "mine" to "나만의 보관함"), tab) { sub = it; act.redraw() })
+        val tab = if (PC_FEATURES) sub ?: "albums" else "albums"          // 나만의 보관함은 PC 보관함 기능
+        if (PC_FEATURES) add(segment(act, listOf("albums" to "앨범", "mine" to "나만의 보관함"), tab) { sub = it; act.redraw() })
         connectionBanner(act)?.let { add(it) }
         if (tab == "mine") {
             add(hint(act, "앨범의 곡을 골라 담아 두는 나만의 모음집입니다. 곡 파일을 따로 복사해 두므로 원래 앨범을 지워도 남습니다."))
@@ -26,7 +26,7 @@ class LibraryScreen(act: AppActivity) : Screen(act) {
             }
             add(grid(act, Library.mine.map { mineCard(act, it) } + newCard))
         } else {
-            if (Library.albums.isEmpty()) add(hint(act, if (Library.online) "아직 만든 앨범이 없습니다. '만들기'에서 시작하세요." else "폰에 받은 앨범이 없습니다."))
+            if (Library.albums.isEmpty()) add(hint(act, if (Library.online || !PC_FEATURES) "아직 만든 앨범이 없습니다. '만들기'에서 시작하세요." else "폰에 받은 앨범이 없습니다."))
             add(grid(act, Library.albums.map { albumCard(act, it) }))
         }
     }
@@ -76,7 +76,7 @@ class AlbumScreen(act: AppActivity, private val id: String) : Screen(act) {
             add(hbox(act, 8) {
                 add(button(act, "▶ 전체 재생", primary = true) { Player.play(act, a.doneTracks.map { Player.songOf(act, a, it) }) }
                     .apply { isEnabled = a.doneTracks.isNotEmpty() }, 0, -2, 1f)
-                if (!a.id.startsWith("phone_")) add(button(act, if (Offline.has(act, a.id)) "폰에 있음" else "폰에 받기") {
+                if (PC_FEATURES && !a.id.startsWith("phone_")) add(button(act, if (Offline.has(act, a.id)) "폰에 있음" else "폰에 받기") {
                     if (Offline.has(act, a.id)) Actions.removeOffline(act, a) else Actions.download(act, a)
                 }, 0, -2, 1f)
             })
@@ -192,7 +192,8 @@ class WorkScreen(act: AppActivity) : Screen(act) {
                 add(button(act, "표지 고르기", primary = true) { CoverActivity.open(act, a.id) })
             }
         }
-        add(hint(act, "표지 고르기는 걸음 기록으로 그린 그림을 고르는 표지 편집기를 앱 안에서 엽니다(PC 앨범은 PC 서버 화면, 폰에서 만든 앨범은 앱에 든 편집기)."))
+        add(hint(act, if (PC_FEATURES) "표지 고르기는 걸음 기록으로 그린 그림을 고르는 표지 편집기를 앱 안에서 엽니다(PC 앨범은 PC 서버 화면, 폰에서 만든 앨범은 앱에 든 편집기)."
+            else "표지 고르기는 걸음 기록으로 그린 그림을 고르는 표지 편집기를 앱 안에서 엽니다."))
     }
 }
 

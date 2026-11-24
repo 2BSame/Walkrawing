@@ -43,7 +43,7 @@ object Uploads {
 
     private var busy = false
     fun autoUpload(act: AppActivity, scope: CoroutineScope) {
-        if (!auto || busy || !Library.online) return
+        if (!PC_FEATURES || !auto || busy || !Library.online) return
         val todo = sessions(act).filter { finished(it) && it.name !in uploaded() }
         if (todo.isEmpty()) return
         busy = true
