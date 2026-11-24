@@ -53,6 +53,38 @@ object Harmony {
     private val PRECHORUS = listOf("vi7", "V", "IVmaj7", "iii7", "ii7", "iii7", "IVmaj7", "V")
     private val PRECHORUS_MINOR = listOf("iv7", "v7", "bVImaj7", "bVII7", "bVImaj7", "bVII7", "V7", "V7")
     private val CMELO = listOf("bVImaj7", "bVII7", "Imaj7", "Imaj7", "bVImaj7", "bVII7", "IVmaj7", "V")
+
+    // 후렴·B메로 진행 후보(파이썬 harmony.CHORUS_POOL·PRE_POOL과 같은 순서). 곡마다 intro_seed로 하나씩 고른다(2026-11-24).
+    // 후렴 null = 4536251(royalBlock). A = 첫 후렴, B = 중간 후렴, C = 마지막 후렴.
+    val CHORUS_POOL: LinkedHashMap<String, Map<String, List<String>>?> = linkedMapOf(
+        "4536251" to null,
+        "1564" to mapOf("A" to listOf("I", "V", "vi", "IV", "I", "V", "IV", "I"),
+            "B" to listOf("I", "V", "vi", "IV", "ii", "V", "vi", "IV"), "C" to listOf("I", "V", "vi", "IV", "ii", "V", "I", "I")),
+        "6451" to mapOf("A" to listOf("vi", "IV", "V", "I", "vi", "IV", "V", "I"),
+            "B" to listOf("vi", "IV", "V", "I", "vi", "IV", "ii", "V"), "C" to listOf("vi", "IV", "V", "I", "IV", "V", "I", "I")),
+        "4563" to mapOf("A" to listOf("IV", "V", "vi", "iii", "IV", "V", "I", "I"),
+            "B" to listOf("IV", "V", "vi", "iii", "IV", "V", "iii", "vi"), "C" to listOf("IV", "V", "vi", "iii", "ii", "V", "I", "I")),
+        "4361(Just the Two of Us)" to mapOf("A" to listOf("IVmaj7", "III7", "vi7", "v7", "IVmaj7", "III7", "vi7", "vi7"),
+            "B" to listOf("IVmaj7", "III7", "vi7", "v7", "IVmaj7", "III7", "vi7", "I7"),
+            "C" to listOf("IVmaj7", "III7", "vi7", "v7", "ii7", "V", "I", "I")))
+    private val PRE_POOL: LinkedHashMap<String, List<String>?> = linkedMapOf(
+        "6543-2345" to null, "2345" to listOf("ii7", "iii7", "IVmaj7", "V", "ii7", "iii7", "IVmaj7", "V"),
+        "4536-25" to listOf("IVmaj7", "V", "iii7", "vi7", "ii7", "V", "IVmaj7", "V"),
+        "6415" to listOf("vi7", "IVmaj7", "I", "V", "vi7", "IVmaj7", "ii7", "V"))
+    private val PRE_POOL_MINOR: LinkedHashMap<String, List<String>?> = linkedMapOf(
+        "4-5-b6-b7" to null, "b6-b7-1" to listOf("bVImaj7", "bVII7", "i7", "i7", "iv7", "v7", "bVImaj7", "V7"),
+        "4-b6-b7-b3" to listOf("iv7", "bVImaj7", "bVII7", "bIIImaj7", "iv7", "v7", "bVImaj7", "V7"))
+
+    /** 곡마다 후렴·B메로 진행 이름(파이썬 pick_pop_harmony). chorus·pre = 이름(String) 또는 번호(Int), null이면 시드로. */
+    fun pickPopHarmony(seed: Long, scaleMode: String, chorus: Any? = null, pre: Any? = null): Pair<String, String> {
+        val rr = NpRandom(seed + 104729)
+        val names = CHORUS_POOL.keys.toList()
+        val pool = (if (scaleMode == "minor") PRE_POOL_MINOR else PRE_POOL).keys.toList()
+        val r1 = rr.integers(names.size); val r2 = rr.integers(pool.size)
+        val ch = when (chorus) { is String -> if (chorus in names) chorus else names[r1]; is Int -> names[Math.floorMod(chorus, names.size)]; else -> names[r1] }
+        val pr = when (pre) { is String -> if (pre in pool) pre else pool[r2]; is Int -> pool[Math.floorMod(pre, pool.size)]; else -> pool[r2] }
+        return ch to pr
+    }
     private val CMELO_MINOR = listOf("bVImaj7", "bVII7", "i7", "i7", "bVImaj7", "bVII7", "iv7", "V7")
     private val REL_IN_MINOR = mapOf("I" to "bIII", "ii" to "iv", "iii" to "v", "III7" to "V7", "IV" to "bVI", "iv" to "bvi",
         "V" to "bVII", "vi" to "i", "IVmaj7" to "bVImaj7", "vi7" to "i7", "v7" to "bvii7", "I7" to "bIII7", "iii7" to "v7", "ii7" to "iv7")
@@ -170,6 +202,27 @@ object Harmony {
         return seq to names
     }
 
+    private fun chorusBlock(name: String, n: Int, bi: Int, nblocks: Int): Pair<List<String>, List<String>> {
+        val P = CHORUS_POOL[name] ?: return royalBlock(n, bi, nblocks)
+        val last = bi == nblocks - 1 && nblocks > 1
+        val endV = if (last) "C" else if (bi == 0) "A" else "B"
+        if (n < 8) {
+            val pat = P.getValue(endV)
+            val seq = if (n <= 2) pat.subList(6, 8).takeLast(n) else pat.subList(0, n - 2) + pat.subList(6, 8)
+            return seq to listOf("$endV(짧게)")
+        }
+        val cycles = n / 8; val r = n % 8
+        val pre = mapOf("A" to "B", "B" to "A", "C" to "B").getValue(endV)
+        val names = (0 until cycles).map { c -> if ((cycles - 1 - c) % 2 == 0) endV else pre }
+        val seq = ArrayList<String>()
+        names.forEachIndexed { c, v ->
+            var pat = P.getValue(v)
+            if (c == 0 && r != 0) pat = pat.flatMapIndexed { k, x -> List(if (k < r) 2 else 1) { x } }
+            seq += pat
+        }
+        return seq to names
+    }
+
     class IntroPick(val name: String, var chords: List<String>, val seed: Long, val bars: Int)
 
     /** 시작 섹션(n마디) 진행을 INTRO_POOL에서 시드로 고른다. 마지막 코드가 다음 섹션 첫 코드와 같으면 다른 것 */
@@ -188,11 +241,12 @@ object Harmony {
 
     class ChorusInfo(val bar: Int, val bars: Int, var variants: List<String>)
     class Result(val chords: List<String>, val chorus: List<ChorusInfo>, val marusaUsed: Boolean, val marusaBar: Int?, val marusaBars: Int?,
-                 val intro: IntroPick?)
+                 val intro: IntroPick?, val chorusName: String = "4536251", val preName: String = "")
 
     fun planPopHarmony(plan: List<Bar>, prog: Prog, style: String, scaleMode: String, seg: List<SegRow>, day: Day,
-                       formKey: String?, introSeed: Long): Result {
+                       formKey: String?, introSeed: Long, chorus: Any? = null, pre: Any? = null): Result {
         val rock = formKey == "rock"
+        val (chorusName, preName) = pickPopHarmony(introSeed, scaleMode, chorus, pre)
         val chords = prog.chords
         val finalRn = prog.final ?: (if (prog.mode == "minor") "i" else "I")
         fun toKey(tok: String): String {
@@ -217,11 +271,11 @@ object Harmony {
                 put(s, pat.map { toKey(it) })
                 if (kind == "chorus") { chorusUsed += ChorusInfo(s, n, names); ci++ }
             } else if (kind == "chorus") {
-                val (pat, names) = royalBlock(n, ci, nCh)
+                val (pat, names) = chorusBlock(chorusName, n, ci, nCh)
                 put(s, pat.map { toKey(it) })
                 chorusUsed += ChorusInfo(s, n, names); ci++
             } else if (kind == "P") {
-                val p = if (scaleMode == "minor") PRECHORUS_MINOR else PRECHORUS
+                val p = if (scaleMode == "minor") PRE_POOL_MINOR[preName] ?: PRECHORUS_MINOR else PRE_POOL[preName] ?: PRECHORUS
                 put(s, List(n) { p[it % p.size] })
             } else if (kind == "D") {
                 val p = if (scaleMode == "minor") CMELO_MINOR else CMELO
@@ -310,6 +364,7 @@ object Harmony {
         }
         val out = seq.map { it!! }
         introInfo?.let { it.chords = out.subList(blocks[0].second, blocks[0].second + it.bars).toList() }
-        return Result(out, chorusUsed, marusaUsed, marusaBar, marusaBars, introInfo)
+        return Result(out, chorusUsed, marusaUsed, marusaBar, marusaBars, introInfo,
+            if (rock) "rock" else chorusName, if (rock) "rock" else preName)
     }
 }

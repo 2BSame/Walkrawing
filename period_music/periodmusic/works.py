@@ -23,6 +23,23 @@ from . import periods as P
 THEME_SEC = {"week": 210.0, "month": 300.0, "chunk": 180.0, "day": 120.0}   # lofi·jazz 목표 길이(pop은 곡 구성이 정함)
 
 
+def assign_pop(jobs, seed=0):
+    """앨범 안의 pop 곡마다 반주 방식·후렴·B메로 진행을 돌아가며 나눠 준다(같은 앨범에서 겹치지 않게, 2026-11-24).
+    주간·월간은 테마곡과 요일·주차 곡이 같은 시드를 써서 그대로 두면 모두 같은 반주·진행이 된다."""
+    import random
+    rr = random.Random(int(seed))
+    comps = list(wm.COMP_STYLES)
+    rr.shuffle(comps)
+    off_c, off_p = rr.randrange(len(wm.CHORUS_POOL)), rr.randrange(4)
+    starts = list(wm.SOLO_STARTS)                       # 시작 악기도 곡마다 돌림(2026-11-24, 같은 주 시드라 모두 같던 것)
+    rr.shuffle(starts)
+    pops = [j for j in sorted(jobs, key=lambda j: (j.get("order", j["no"]), j["no"])) if j["genre"] == "pop"]
+    for k, j in enumerate(pops):
+        j["pop"] = {"pop_comp": comps[k % len(comps)], "pop_chorus": off_c + k, "pop_pre": off_p + k,
+                    "pop_intro": starts[k % len(starts)]}
+    return jobs
+
+
 def plan_jobs(kind, unit, genres, out_dir, with_tracks=True):
     jobs = []
     seed = P.unit_seed(unit)
@@ -57,13 +74,13 @@ def run_job(job, audio=True):
     seed = int(job["seed"])
     prog, top3 = wm.choose_progression(day["mood"], seed)
     style = wm.pick_style(day["variability"], CONFIG)
-    cfg = dict(CONFIG, target_song_sec=job["sec"], intro_seed=seed % 1_000_000, intro_mode=None)
+    cfg = dict(CONFIG, target_song_sec=job["sec"], intro_seed=seed % 1_000_000, intro_mode=None, **(job.get("pop") or {}))
     log = io.StringIO()
     with contextlib.redirect_stdout(log):
         song = wm.compose(seg_df, steps, day, prog, style, seed, job["mid"], cfg, genre=job["genre"], form="auto")
         made = wm.render_audio(job["mid"], mp3=True, genre=job["genre"]) if audio else []
     keep = ("genre", "bpm", "bpm_peak", "key", "form", "form_name", "intro", "progression", "chords", "roles",
-            "bars_per_segment", "song_length_sec", "levels", "pickup_bars")
+            "bars_per_segment", "song_length_sec", "levels", "pickup_bars", "comp", "comp_name", "chorus_prog", "pre_prog")
     return {"no": job["no"], "name": job["name"], "what": job["what"], "genre": job["genre"], "seed": seed,
             "style": style, "candidates": top3, "song": {k: song.get(k) for k in keep},
             "mp3": next((m for m in made if m.endswith(".mp3")), None), "mid": job["mid"],

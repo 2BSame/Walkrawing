@@ -20,14 +20,22 @@ object Examples {
     fun key(name: String) = PREFIX + name.removeSuffix(".zip")
 
     /** 예시 기록을 파일로(분석·표지 편집기는 파일 경로로 읽는다). 크기가 같으면 다시 풀지 않는다 */
-    fun file(ctx: Context, name: String): File {
-        val out = File(ctx.filesDir, "$DIR/$name")
-        val len = runCatching { ctx.assets.openFd("$DIR/$name").use { it.length } }.getOrDefault(-1L)
-        if (!out.isFile || (len >= 0 && out.length() != len)) {
+    fun file(ctx: Context, name: String): File = unpackAsset(ctx, "$DIR/$name", File(ctx.filesDir, "$DIR/$name"))
+
+    /**
+     * 앱에 든 파일(assets)을 폰 저장소로 풀어 둔다. 앱을 새로 설치·업데이트했을 때만 다시 푼다(옆에 .stamp로 설치 시각을 적어 둠).
+     * assets.openFd로 크기를 재지 않는다: APK 안에서 압축된 파일은 openFd로 열 수 없다(2026-11-24 폰에서 곡 만들기 실패 원인).
+     */
+    fun unpackAsset(ctx: Context, asset: String, out: File): File {
+        val stamp = File(out.path + ".stamp")
+        val ver = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime.toString() }.getOrDefault("0")
+        if (!out.isFile || !stamp.isFile || stamp.readText() != ver) {
             out.parentFile!!.mkdirs()
             val tmp = File(out.path + ".part")
-            ctx.assets.open("$DIR/$name").use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }
-            tmp.renameTo(out)
+            ctx.assets.open(asset).use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }
+            out.delete()
+            check(tmp.renameTo(out)) { "파일을 풀지 못했습니다: $asset" }
+            stamp.writeText(ver)
         }
         return out
     }

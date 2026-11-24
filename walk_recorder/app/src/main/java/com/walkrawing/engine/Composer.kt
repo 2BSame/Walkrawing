@@ -73,13 +73,24 @@ object Composer {
         "air", "solo", "drone", "drums")
     private val TOMS = listOf(50, 48, 47, 45, 43, 41)
 
+    /** pop 반주 방식(파이썬 COMP_STYLES 순서). 곡마다 하나(2026-11-24 "단 단단"이 늘 남던 것을 바꿈) */
+    val COMP_STYLES = listOf("stab", "arp", "sustain", "pulse8")
+    val COMP_KO = mapOf("stab" to "스탭", "arp" to "분산화음", "sustain" to "길게 깔기", "pulse8" to "8분 펄스")
+
+    /** 파이썬 pick_comp: 지정이 있으면 그것, 없으면 intro_seed + 31337로 고른다 */
+    fun pickComp(introSeed: Long, comp: String? = null): String =
+        if (comp != null && comp in COMP_STYLES) comp else COMP_STYLES[NpRandom(introSeed + 31337).integers(COMP_STYLES.size)]
+
+    /** comp·chorus·pre: pop 반주 방식·후렴·B메로 진행(이름, chorus·pre는 번호도). null이면 introSeed로 고른다 */
     fun compose(seg: List<SegRow>, steps: Steps, day: Day, prog: Prog, style: String, seed: Long, genre: String,
-                form: String = "auto", introSeed: Long, introMode: String? = null, targetSongSec: Double = 120.0): Song {
-        val sk = Structure.build(seg, day, prog, style, seed, genre, form, introSeed, introMode, targetSongSec)
-        return write(sk, seg, steps, day, prog, style, seed)
+                form: String = "auto", introSeed: Long, introMode: String? = null, targetSongSec: Double = 120.0,
+                comp: String? = null, chorus: Any? = null, pre: Any? = null, popIntro: String? = null): Song {
+        val sk = Structure.build(seg, day, prog, style, seed, genre, form, introSeed, introMode, targetSongSec, chorus, pre, popIntro)
+        return write(sk, seg, steps, day, prog, style, seed, if (genre == "pop") pickComp(introSeed, comp) else "stab")
     }
 
-    private fun write(sk: Skeleton, seg: List<SegRow>, steps: Steps, day: Day, prog: Prog, style: String, seed: Long): Song {
+    private fun write(sk: Skeleton, seg: List<SegRow>, steps: Steps, day: Day, prog: Prog, style: String, seed: Long,
+                      comp: String = "stab"): Song {
         val genre = sk.genre
         val G = Genres.ALL.getValue(genre)
         val S = SPECS.getValue(genre)
@@ -172,6 +183,11 @@ object Composer {
         if ("gtr" in P) mix["gtr"] = intArrayOf(P.getValue("gtr"), 45, 28, 102)
         if ("egtr" in P) mix["egtr"] = intArrayOf(P.getValue("egtr"), 40, 100, 94)
         if ("gsolo" in P) mix["gsolo"] = intArrayOf(P.getValue("gsolo"), 60, 64, 104)
+        if (comp == "arp" || comp == "pulse8") {                 // 분산화음·8분 펄스: 피아노·기타 음량을 낮춤
+            mix.getValue("keys")[3] = 84
+            mix["gtr"]?.let { it[3] = 88 }
+        }
+        val arpComp = comp == "arp"; val susComp = comp == "sustain"; val pulseComp = comp == "pulse8"
         for ((name, v) in mix) { cc(name, v[0], 91, v[1], 0.0); cc(name, v[0], 10, v[2], 0.0); cc(name, v[0], 7, v[3], 0.0) }
         cc("drums", 0, 91, 30, 0.0, drum = true)
         cc("drums", 0, 7, if (genre == "lofi") 92 else 104, 0.0, drum = true)
@@ -218,6 +234,7 @@ object Composer {
         var clock = 0.0
         var prevVoicing: List<Int>? = null
         var gtrV: List<Int>? = null; var gtrLick = -9; var gtrLickP: Int? = null; var gtrDir = 1; var gtrSoloP: Int? = null
+        val walk = HashMap<String, IntArray>()                    // 분산화음 단음이 걷는 자리(파이썬 walk)
         val blocks = Harmony.sectionBlocks(plan)
         val secEnd = blocks.dropLast(1).map { it.second + it.third - 1 }.toSet()
         val intoChorus = blocks.filter { it.first == "chorus" && it.second > 0 }.map { it.second - 1 }.toSet()
@@ -348,19 +365,41 @@ object Composer {
                 }
             } else {
                 val lh = inRange(bassPc, 40, 51, 45)
-                val pat: List<Pair<Int, Int>> = when (L) {
-                    0 -> listOf(0 to 16)
-                    1 -> listOf(listOf(0 to 6, 10 to 6), listOf(0 to 3, 6 to 10))[variant]
+                /** 파이썬 arp_walk: 정해진 16분 칸마다 화음 구성음 단음을 하나씩 위아래로 걸어 다니며 다음 칸까지 이어 침 */
+                fun arpWalk(name: String, program: Int, tones0: List<Int>, positions: List<Int>, vel: Double) {
+                    val tones = tones0.toSortedSet().toList()
+                    if (tones.size < 2) return
+                    val st = walk[name + "_arp"] ?: intArrayOf(0, 1)
+                    var i = min(st[0], tones.size - 1); var d = st[1]
+                    positions.forEachIndexed { k, q ->
+                        i += d
+                        if (i !in tones.indices) { d = -d; i = (i + 2 * d).coerceIn(0, tones.size - 1) }
+                        val end = if (k + 1 < positions.size) positions[k + 1] else 16
+                        add(name, program, tones[i], pos(t0, q, s16), (end - q) * s16 * 0.95, vel * fade, jitter = 0.004)
+                    }
+                    walk[name + "_arp"] = intArrayOf(i, d)
+                }
+                val pat: List<Pair<Int, Int>> = when {
+                    arpComp -> listOf(0 to 16)
+                    susComp -> if (L < 2) listOf(0 to 16) else listOf(0 to 8, 8 to 8)
+                    pulseComp && L >= 1 -> if (L >= 2) (0 until 16 step 2).map { it to 2 } else listOf(0 to 4, 4 to 4, 8 to 4, 12 to 4)
+                    L == 0 -> listOf(0 to 16)
+                    L == 1 -> listOf(listOf(0 to 6, 10 to 6), listOf(0 to 3, 6 to 10))[variant]
                     else -> { val pats = listOf(listOf(0 to 3, 3 to 3, 6 to 2, 10 to 3, 13 to 3), listOf(0 to 2, 3 to 2, 6 to 4, 11 to 2, 14 to 2),
                         listOf(0 to 2, 4 to 3, 7 to 3, 12 to 4), listOf(0 to 3, 3 to 3, 8 to 2, 11 to 3, 14 to 2)); pats[prng.integers(pats.size)] }
                 }
                 for ((p16, d16) in pat) {
-                    val notes = if (p16 == 14 && antic) nxtVc() else vc
-                    hit(notes, p16, d16 * (if (L >= 2) 0.8 else 1.0), kv + (if (p16 % 4 == 0) 8 else 0), roll = 0.004)
+                    val notes = if (p16 == 14 && antic && !susComp) nxtVc() else vc
+                    when {
+                        susComp -> hit(notes, p16, d16 * 0.98, kv - 6, roll = 0.012)
+                        pulseComp -> hit(notes, p16, d16 * 0.7, kv + (if (p16 % 4 == 0) 6 else -8), roll = 0.003)
+                        else -> hit(notes, p16, d16 * (if (L >= 2) 0.8 else 1.0), kv + (if (p16 % 4 == 0) 8 else 0), roll = 0.004)
+                    }
                     if (L >= 4) hit(listOf(notes.last() + 12), p16, d16 * 0.8, kv - 6)
                 }
-                if (L >= 2) for (pitch in vc) add("gapfill", 89, pitch, t0, 16 * s16 * 0.99, (46 + 3 * L) * fade, jitter = 0.0)
-                for ((p16, d16) in (if (L < 1) listOf(0 to 16) else listOf(0 to 6, 10 to 6)))
+                if (arpComp && L >= 2) { val sv = vc.sorted(); arpWalk("keys", P.getValue("keys"), sv + (sv[0] + 12), listOf(4, 8, 12), kv - 10) }
+                if (L >= 2 && !arpComp && !susComp) for (pitch in vc) add("gapfill", 89, pitch, t0, 16 * s16 * 0.99, (46 + 3 * L) * fade, jitter = 0.0)
+                for ((p16, d16) in (if (L < 1 || arpComp || susComp) listOf(0 to 16) else listOf(0 to 6, 10 to 6)))
                     add("keys", P.getValue("keys"), lh, pos(t0, p16, s16), d16 * s16 * leg, (kv - 4) * fade)
                 if ("gtr" in P && L >= 1) {
                     val targetTop = 70 + 4 * sin(gb * PI / 4)
@@ -371,7 +410,26 @@ object Composer {
                         val st = pos(t0, p16, s16)
                         notes.forEachIndexed { j, pitch -> add("gtr", P.getValue("gtr"), pitch, st + j * 0.007, max(d16 * s16 * 0.85 - j * 0.007, 0.05), (vel - 3 * j) * fade, jitter = 0.002, vmax = 74) }
                     }
-                    if (L == 1) stab(gv, 0, 14, gvel - 8)
+                    // 시작 부분(드럼·기타만 울리는 인트로): 기타가 반주 방식을 확실히 들려준다(파이썬 in_open)
+                    val inOpen = !pl.only.isNullOrEmpty()
+                    if (L == 1 && !inOpen) stab(gv, 0, 14, gvel - 8)
+                    else if (susComp) { stab(gv, 0, 8, gvel - 2); stab(gv, 8, 7, gvel - 10) }
+                    else if (pulseComp) { for (p16 in (if (inOpen) (0 until 16 step 2).toList() else listOf(2, 6, 10, 14))) stab(gv, p16, 1, gvel - (if (p16 % 4 == 0) 2 else 8)) }
+                    else if (arpComp && inOpen) {
+                        stab(gv, 0, 2, gvel)
+                        val top = gv.last()
+                        val up = (top + 1 until top + 4).firstOrNull { it % 12 in scalePcs } ?: top
+                        arpWalk("gtr", P.getValue("gtr"), (gv + up).toSortedSet().toList(), listOf(2, 4, 6, 8, 10, 12, 14), gvel - 6)
+                    }
+                    else if (arpComp) {
+                        stab(gv, 0, 15, gvel)
+                        if (L <= 3) {
+                            val picks = if (gb !in lickBars) listOf(2, 6, 10, 14) else listOf(2, 6)
+                            val top = gv.last()
+                            val up = (top + 1 until top + 4).firstOrNull { it % 12 in scalePcs } ?: top
+                            arpWalk("gtr", P.getValue("gtr"), (gv + up).toSortedSet().toList(), picks, gvel - 12)
+                        }
+                    }
                     else {
                         val rhythms = listOf(listOf(0 to 3, 8 to 1, 11 to 3), listOf(0 to 3, 6 to 2, 12 to 2), listOf(0 to 2, 6 to 3, 10 to 2), listOf(0 to 2, 7 to 1, 10 to 4))
                         val rh = rhythms[pkey % rhythms.size]
@@ -381,12 +439,12 @@ object Composer {
                         rh.forEachIndexed { i, (p16, d16) -> stab(if (i == 1) sus else gv, p16, d16, gvel + (if (i == 0) 2 else 0)) }
                     }
                 }
-                if ("egtr" in P && L >= 4) {
+                if ("egtr" in P && L >= 4 && (comp == "stab" || pl.only.isNullOrEmpty())) {
                     val r0 = inRange(rootPc, 40, 52, 46)
                     val power = listOf(r0, r0 + (if (iv.size > 2) iv[2] else 7), r0 + 12)
                     power.forEachIndexed { j, pitch -> add("egtr", P.getValue("egtr"), pitch, t0 + j * 0.006, 16 * s16 * 0.97, (74.0 - 3 * j) * fade, jitter = 0.002) }
                 }
-                if (L >= 3) for (pitch in vc) add("pad", P.getValue("pad"), pitch + 12, t0, 16 * s16 * 0.99, (30.0 + 5 * L) * fade, jitter = 0.0)
+                if (L >= 3 || (susComp && L >= 2)) for (pitch in vc) add("pad", P.getValue("pad"), pitch + 12, t0, 16 * s16 * 0.99, (30.0 + 5 * L + (if (pl.only?.contains("pad") == true) 16 else 0)) * fade, jitter = 0.0)
                 if (L >= 4) {
                     val tones = (vc + (vc[0] + 12)).sorted()
                     val order = listOf(0, 2, 4, 1, 3, 4, 0, 2, 4, 1, 3, 4, 2, 4, 3, 1)

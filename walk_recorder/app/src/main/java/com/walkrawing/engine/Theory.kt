@@ -177,14 +177,16 @@ object Forms {
             listOf("V" to 1.0, "P" to 0.5, "C" to 1.0, "K" to 0.7, "P" to 0.5, "C+" to 1.4)),
     )
     const val MOD_STEP = 1
-    val INTRO_KINDS = listOf("normal", "sabi", "drums", "guitar", "piano")
+    val INTRO_KINDS = listOf("normal", "sabi", "drums", "guitar", "piano", "bass", "synth")
     /** 한 악기씩 시작하는 인트로의 4마디 단계: (단계, 울릴 트랙) */
     val INTRO_STAGES = mapOf(
         "drums" to listOf(4 to listOf("drums", "gtr", "egtr")),
         "guitar" to listOf(4 to listOf("gtr", "arp"), 4 to listOf("gtr", "arp", "drums", "bass")),
         "piano" to listOf(3 to listOf("keys"), 4 to listOf("keys", "drums", "bass")),
+        "bass" to listOf(4 to listOf("bass"), 4 to listOf("bass", "drums", "gtr")),
+        "synth" to listOf(3 to listOf("pad"), 4 to listOf("pad", "arp", "drums", "bass")),
     )
     const val DRUM_SOLO_MAX_SEC = 5.0
-    val SOLO_STARTS = listOf("drums", "guitar", "piano")
+    val SOLO_STARTS = listOf("drums", "guitar", "piano", "bass", "synth")
     const val RUN_START_CADENCE = 150.0
 }

@@ -299,7 +299,8 @@ object Structure {
      * introSeed: pop 시작 방식·시작 진행 시드(파이썬 cfg['intro_seed']). introMode: null이면 데이터로(auto).
      */
     fun build(seg: List<SegRow>, day: Day, prog: Prog, style: String, seed: Long, genre: String, form: String = "auto",
-              introSeed: Long, introMode: String? = null, targetSongSec: Double = 120.0): Skeleton {
+              introSeed: Long, introMode: String? = null, targetSongSec: Double = 120.0,
+              chorus: Any? = null, pre: Any? = null, popIntro: String? = null): Skeleton {
         val G = Genres.ALL.getValue(genre)
         var formKey: String? = null
         var F: FormSpec? = null
@@ -314,6 +315,7 @@ object Structure {
                 val cad0 = c0.cadence ?: 0.0
                 intro = if (c0.kind == "walk" && cad0 >= Forms.RUN_START_CADENCE) "sabi"
                 else Forms.SOLO_STARTS[NpRandom(introSeed + 1).integers(Forms.SOLO_STARTS.size)]
+                    .let { if (popIntro != null && popIntro in Forms.SOLO_STARTS) popIntro else it }   // 앨범: 곡끼리 시작 악기를 나눠 줌
             }
             F = Forms.ALL.getValue(formKey).copy(intro = intro)
         }
@@ -326,7 +328,7 @@ object Structure {
         var barChords = List(plan.size) { if (style == "vamp") prog.chords[0] else prog.chords[it % prog.chords.size] }
         var harmony: Harmony.Result? = null
         if (G.functionalHarmony) {
-            harmony = Harmony.planPopHarmony(plan, prog, style, scaleMode, seg, day, formKey, introSeed)
+            harmony = Harmony.planPopHarmony(plan, prog, style, scaleMode, seg, day, formKey, introSeed, chorus, pre)
             barChords = harmony.chords
         }
         return Skeleton(genre, formKey, F?.intro, introSeed, baseBpm, bps, roles, plan, tonic, prog.mode, scaleMode, barChords, harmony)

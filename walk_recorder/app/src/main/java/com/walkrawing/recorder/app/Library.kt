@@ -25,7 +25,7 @@ object Library {
     private fun changed() = listeners.toList().forEach { it() }
 
     suspend fun refresh(context: Context) {
-        if (!PC_FEATURES) { albums = Offline.albums(context); mine = emptyList(); online = false; lastError = null; changed(); return }
+        if (!PC_FEATURES) { albums = Offline.albums(context); mine = LocalMine.list(context); online = false; lastError = null; changed(); return }
         try {
             albums = Album.list(Pc.getArray("/api/albums"))
             mine = Mine.list(Pc.getArray("/api/mine"))

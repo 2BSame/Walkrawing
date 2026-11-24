@@ -11,6 +11,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -33,7 +34,7 @@ class AppActivity : AppCompatActivity() {
     private lateinit var bar: LinearLayout
     private lateinit var barTitle: TextView
     private lateinit var barSub: TextView
-    private lateinit var barPlay: TextView
+    private lateinit var barPlay: IconView
     private lateinit var barSeek: SeekBar
     private val stacks = linkedMapOf<String, MutableList<Screen>>()
     var tab = "home"; private set
@@ -41,6 +42,13 @@ class AppActivity : AppCompatActivity() {
     private val onPlayer = { renderBar() }
     private val onLibrary = { current()?.let { if (it.signature() != it.shownSig) redraw() }; updateBadge() }
     private var scroll: ScrollView? = null
+
+    // 권한 묻기(자동 걸음 기록 등): 결과를 받으면 넘겨준 함수를 부른다
+    private var onPerms: ((Map<String, Boolean>) -> Unit)? = null
+    private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        onPerms?.invoke(r); onPerms = null
+    }
+    fun requestPerms(perms: Array<String>, then: (Map<String, Boolean>) -> Unit) { onPerms = then; permLauncher.launch(perms) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,12 +81,16 @@ class AppActivity : AppCompatActivity() {
         })
         Player.listen(onPlayer)
         Library.listen(onLibrary)
-        select(intent?.getStringExtra("tab") ?: (if (Pc.configured) "home" else "settings"))
+        select(intent?.getStringExtra("tab") ?: (if (!PC_FEATURES || Pc.configured) "home" else "settings"))
         renderBar()
     }
 
     override fun onResume() {
         super.onResume()
+        // 자동 걸음 기록이 켜져 있는데 서비스가 없으면(앱이 정리됐거나 폰을 다시 켬) 다시 띄운다.
+        // 위치를 쓰는 포그라운드 서비스는 앱 화면이 보일 때만 시작할 수 있어서 여기서 한다.
+        if (com.walkrawing.recorder.AutoRecord.isOn(this) && !com.walkrawing.recorder.RecorderStatus.autoRunning)
+            runCatching { com.walkrawing.recorder.RecordingService.autoOn(this) }
         pollJob?.cancel()
         pollJob = scope.launch {
             while (true) {
@@ -119,6 +131,7 @@ class AppActivity : AppCompatActivity() {
         "make" -> MakeScreen(this)
         "library" -> LibraryScreen(this)
         "video" -> VideoScreen(this)
+        "stats" -> StatsScreen(this)
         "work" -> WorkScreen(this)
         "settings" -> SettingsScreen(this)
         else -> HomeScreen(this)
@@ -143,8 +156,55 @@ class AppActivity : AppCompatActivity() {
 
     fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
 
+    // ---------------------------------------------------------------- 밀어서 탭 넘기기(2026-11-24 사용자 지시)
+    // 화면을 왼쪽으로 밀면 다음 탭, 오른쪽으로 밀면 앞 탭. 탭을 눌러도 된다.
+    // 가로로 움직이는 것(진행 막대, 옆으로 넘기는 줄) 위에서 시작한 밀기는 그쪽에 맡긴다.
+    private var downX = 0f; private var downY = 0f; private var downT = 0L; private var swipeOk = false
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                downX = ev.rawX; downY = ev.rawY; downT = ev.eventTime
+                swipeOk = !touchesHorizontal(content, ev.rawX.toInt(), ev.rawY.toInt()) && inside(content, ev.rawX.toInt(), ev.rawY.toInt())
+            }
+            android.view.MotionEvent.ACTION_UP -> if (swipeOk) {
+                val dx = ev.rawX - downX; val dy = ev.rawY - downY
+                val fast = ev.eventTime - downT < 600
+                if (fast && kotlin.math.abs(dx) > content.width * 0.28f && kotlin.math.abs(dx) > 2.2f * kotlin.math.abs(dy)) {
+                    val keys = tabs.map { it.first }
+                    val i = keys.indexOf(tab)
+                    val j = if (dx < 0) i + 1 else i - 1
+                    if (i >= 0 && j in keys.indices) {
+                        val cancel = android.view.MotionEvent.obtain(ev).apply { action = android.view.MotionEvent.ACTION_CANCEL }
+                        super.dispatchTouchEvent(cancel); cancel.recycle()
+                        select(keys[j])
+                        content.translationX = (if (dx < 0) 1 else -1) * content.width * 0.35f
+                        content.alpha = 0.4f
+                        content.animate().translationX(0f).alpha(1f).setDuration(180).start()
+                        return true
+                    }
+                }
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun inside(v: View, x: Int, y: Int): Boolean {
+        val r = android.graphics.Rect(); if (!v.getGlobalVisibleRect(r)) return false
+        return r.contains(x, y)
+    }
+
+    /** (x, y)에 가로로 움직이는 뷰(진행 막대·옆으로 넘기는 줄)가 있는지 */
+    private fun touchesHorizontal(v: View, x: Int, y: Int): Boolean {
+        if (!v.isShown || !inside(v, x, y)) return false
+        if (v is android.widget.AbsSeekBar || v is android.widget.HorizontalScrollView || v.canScrollHorizontally(1) || v.canScrollHorizontally(-1)) return true
+        if (v is android.view.ViewGroup) for (k in 0 until v.childCount) if (touchesHorizontal(v.getChildAt(k), x, y)) return true
+        return false
+    }
+
     // ---------------------------------------------------------------- 아래 탭
-    private val tabs = listOf("home" to "⌂\n홈", "make" to "＋\n만들기", "library" to "≡\n보관함", "video" to "▶\n영상", "work" to "▣\n작업창", "settings" to "⚙\n설정")
+    // 2026-11-24 사용자 지시: 작업창을 빼고 그 자리에 걸음 통계
+    private val tabs = listOf("home" to "⌂\n홈", "make" to "＋\n만들기", "library" to "≡\n보관함", "video" to "▶\n영상", "stats" to "▥\n통계", "settings" to "⚙\n설정")
 
     private fun buildNav() = hbox(this) {
         setBackgroundColor(android.graphics.Color.parseColor("#090909"))
@@ -154,8 +214,7 @@ class AppActivity : AppCompatActivity() {
     private fun renderNav() {
         nav.removeAllViews()
         for ((key, label) in tabs) {
-            val badge = if (key == "work" && Library.makingCount > 0) " ${Library.makingCount}" else ""
-            nav.add(text(this, label + badge, 12f, if (key == tab) C.TEXT else C.MUTED, key == tab).apply {
+            nav.add(text(this, label, 12f, if (key == tab) C.TEXT else C.MUTED, key == tab).apply {
                 gravity = Gravity.CENTER
                 setPadding(0, dp(4), 0, dp(4))
                 setOnClickListener { if (key == tab) { stacks[key]?.let { while (it.size > 1) it.removeAt(it.size - 1) }; showTop(fresh = true) } else select(key) }
@@ -168,7 +227,7 @@ class AppActivity : AppCompatActivity() {
     private fun buildBar(): LinearLayout {
         barTitle = text(this, "", 14f, bold = true, lines = 1)
         barSub = text(this, "", 12f, C.MUTED, lines = 1)
-        barPlay = text(this, "▶", 20f).apply { gravity = Gravity.CENTER; setPadding(dp(14), dp(4), dp(14), dp(4)) }
+        barPlay = IconView(this, "play")
         barSeek = SeekBar(this)
         barSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) {}
@@ -180,10 +239,11 @@ class AppActivity : AppCompatActivity() {
             background = round(C.PANEL2, 0f, this@AppActivity)
             setPadding(dp(12), dp(6), dp(6), dp(2))
             add(hbox(this@AppActivity) {
-                add(vbox(this@AppActivity) { add(barTitle); add(barSub) }, 0, -2, 1f)
-                add(text(this@AppActivity, "⏮", 18f).apply { setPadding(dp(10), dp(4), dp(10), dp(4)); setOnClickListener { Player.prev(this@AppActivity) } }, -2)
-                add(barPlay, -2)
-                add(text(this@AppActivity, "⏭", 18f).apply { setPadding(dp(10), dp(4), dp(10), dp(4)); setOnClickListener { Player.next(this@AppActivity) } }, -2)
+                // 곡 제목 부분을 누르면 지금 재생 화면(앨범처럼 크게)
+                add(vbox(this@AppActivity) { add(barTitle); add(barSub); setOnClickListener { openNowPlaying() } }, 0, -2, 1f)
+                add(IconView(this@AppActivity, "prev").apply { setOnClickListener { Player.prev(this@AppActivity) } }, dp(40), dp(40))
+                add(barPlay, dp(44), dp(44))
+                add(IconView(this@AppActivity, "next").apply { setOnClickListener { Player.next(this@AppActivity) } }, dp(40), dp(40))
             })
             add(barSeek)
             barPlay.setOnClickListener { Player.toggle(this@AppActivity) }
@@ -197,7 +257,7 @@ class AppActivity : AppCompatActivity() {
         if (s == null) return
         barTitle.text = s.title
         barSub.text = "${s.sub} · ${mmss(Player.position / 1000.0)} / ${mmss(Player.duration / 1000.0)}"
-        barPlay.text = if (Player.playing) "⏸" else "▶"
+        barPlay.kind = if (Player.playing) "pause" else "play"
         if (!barSeek.isPressed && Player.duration > 0) barSeek.progress = Player.position * 1000 / Player.duration
         current()?.onPlayer()
     }

@@ -180,6 +180,7 @@ def main():
             seed = a.genre_seed if a.genre_seed is not None else random.SystemRandom().randrange(1 << 30)
             assign_genres(jobs, random.Random(seed))
             album["genre_seed"] = seed
+        works.assign_pop(jobs, album.get("genre_seed") or sum(map(ord, a.target)))   # pop 곡끼리 반주·후렴이 겹치지 않게
         album.update(title=title, detail=detail, status="making", total=len(jobs), done=0,
                      started=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                      tracks=[{"order": j["order"], "title": j["title"], "what": j["what"], "slot": j["slot"],
@@ -197,7 +198,8 @@ def main():
                     t.update(status="done", file=os.path.basename(r["mp3"]) if r["mp3"] else None,
                              midi=os.path.basename(r["mid"]), seconds=s["song_length_sec"], key=s["key"],
                              bpm=s["bpm"], bpm_peak=s["bpm_peak"], progression=s["progression"],
-                             form=s.get("form_name") or r["style"], genre=r["genre"], chords=s["chords"][:8])
+                             form=s.get("form_name") or r["style"], genre=r["genre"], chords=s["chords"][:8],
+                             comp=s.get("comp_name"), chorus_prog=s.get("chorus_prog"), pre_prog=s.get("pre_prog"))
                 except Exception as e:                    # noqa: BLE001
                     t.update(status="failed", error=str(e))
                     traceback.print_exc()

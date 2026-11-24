@@ -30,9 +30,10 @@ class EngineComposerTest {
         for (ci in 0 until cases.length()) {
             val c = cases.getJSONObject(ci)
             val stem = c.getString("mid")
-            val tag = "$name ${c.getString("genre")}/${c.getString("form")}/${c.optString("intro_mode", "auto")}"
+            val popComp = if (c.has("pop_comp") && !c.isNull("pop_comp")) c.getString("pop_comp") else null
+            val tag = "$name ${c.getString("genre")}/${c.getString("form")}/${c.optString("intro_mode", "auto")}" + (popComp?.let { "/$it" } ?: "")
             val song = Composer.compose(seg, steps, d, prog, style, seed, c.getString("genre"), c.getString("form"), 1234,
-                if (c.isNull("intro_mode")) null else c.getString("intro_mode"))
+                if (c.isNull("intro_mode")) null else c.getString("intro_mode"), comp = popComp)
             assertEquals("$tag 곡 길이", c.getDouble("song_length_sec"), Signal.pyRound(song.lengthSec, 1), 0.0)
             assertEquals("$tag 카운트인 마디", c.getInt("pickup_bars"), song.pickupBars)
             val w = JSONObject(File(midDir, "$stem.notes.json").readText())

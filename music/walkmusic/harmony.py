@@ -164,6 +164,67 @@ PRECHORUS = ["vi7", "V", "IVmaj7", "iii7", "ii7", "iii7", "IVmaj7", "V"]
 PRECHORUS_MINOR = ["iv7", "v7", "bVImaj7", "bVII7", "bVImaj7", "bVII7", "V7", "V7"]
 # C메로(브리지): 같은 으뜸음의 단조에서 빌려온 bVI-bVII-I(애니송·J-pop 단골 '빌려온 화음' 상승)로 색을 바꿈
 CMELO = ["bVImaj7", "bVII7", "Imaj7", "Imaj7", "bVImaj7", "bVII7", "IVmaj7", "V"]
+
+# ---- 후렴·B메로 진행 후보(2026-11-24 "pop이 늘 비슷하게 들린다" → 후렴 4536251 하나, B메로 하나뿐이던 것을 늘림) ----
+# 곡마다 하나를 고른다(intro_seed에서 뽑아 같은 시드면 같은 곡). 장조 기준 숫자, 단조 곡은 REL_IN_MINOR로 바뀐다.
+# 후렴 한 패턴 = 8마디, A = 첫 후렴(1로 맺음), B = 중간 후렴(열어 두고 다음으로), C = 마지막 후렴(확실히 맺음).
+CHORUS_POOL = {
+    "4536251": None,                                           # 왕도 진행 계열(ROYAL_ROAD, royal_block)
+    "1564": {"A": ["I", "V", "vi", "IV", "I", "V", "IV", "I"],
+             "B": ["I", "V", "vi", "IV", "ii", "V", "vi", "IV"],
+             "C": ["I", "V", "vi", "IV", "ii", "V", "I", "I"]},
+    "6451": {"A": ["vi", "IV", "V", "I", "vi", "IV", "V", "I"],
+             "B": ["vi", "IV", "V", "I", "vi", "IV", "ii", "V"],
+             "C": ["vi", "IV", "V", "I", "IV", "V", "I", "I"]},
+    "4563": {"A": ["IV", "V", "vi", "iii", "IV", "V", "I", "I"],
+             "B": ["IV", "V", "vi", "iii", "IV", "V", "iii", "vi"],
+             "C": ["IV", "V", "vi", "iii", "ii", "V", "I", "I"]},
+    "4361(Just the Two of Us)": {"A": ["IVmaj7", "III7", "vi7", "v7", "IVmaj7", "III7", "vi7", "vi7"],
+                                 "B": ["IVmaj7", "III7", "vi7", "v7", "IVmaj7", "III7", "vi7", "I7"],
+                                 "C": ["IVmaj7", "III7", "vi7", "v7", "ii7", "V", "I", "I"]},
+}
+# B메로 후보: 장조 4가지, 단조 3가지(끝 마디는 이음새 규칙이 후렴 첫 코드로 가는 세컨더리 도미넌트로 바꿈)
+PRE_POOL = {"6543-2345": None,                                  # 원래 PRECHORUS(6-5-4-3으로 내려왔다 2-3-4-5로)
+            "2345": ["ii7", "iii7", "IVmaj7", "V", "ii7", "iii7", "IVmaj7", "V"],
+            "4536-25": ["IVmaj7", "V", "iii7", "vi7", "ii7", "V", "IVmaj7", "V"],
+            "6415": ["vi7", "IVmaj7", "I", "V", "vi7", "IVmaj7", "ii7", "V"]}
+PRE_POOL_MINOR = {"4-5-b6-b7": None,                            # 원래 PRECHORUS_MINOR
+                  "b6-b7-1": ["bVImaj7", "bVII7", "i7", "i7", "iv7", "v7", "bVImaj7", "V7"],
+                  "4-b6-b7-b3": ["iv7", "bVImaj7", "bVII7", "bIIImaj7", "iv7", "v7", "bVImaj7", "V7"]}
+
+
+def pick_pop_harmony(seed, scale_mode, chorus=None, pre=None):
+    """곡마다 후렴·B메로 진행 이름을 고른다. chorus·pre = 이름 또는 번호(앨범에서 곡끼리 겹치지 않게 나눠 줄 때)."""
+    rr = np.random.default_rng(int(seed) + 104729 if seed is not None else None)
+    names = list(CHORUS_POOL)
+    pool = list(PRE_POOL_MINOR if scale_mode == "minor" else PRE_POOL)
+    r1, r2 = int(rr.integers(len(names))), int(rr.integers(len(pool)))
+    ch = chorus if chorus in CHORUS_POOL else (names[chorus % len(names)] if isinstance(chorus, int) else names[r1])
+    pr = pre if pre in pool else (pool[pre % len(pool)] if isinstance(pre, int) else pool[r2])
+    return ch, pr
+
+
+def chorus_block(name, n, bi, nblocks):
+    """후렴 하나(n마디)의 코드. 4536251은 royal_block, 나머지는 CHORUS_POOL의 A·B·C."""
+    if CHORUS_POOL.get(name) is None:
+        return royal_block(n, bi, nblocks)
+    last = bi == nblocks - 1 and nblocks > 1
+    end_v = "C" if last else ("A" if bi == 0 else "B")
+    P = CHORUS_POOL[name]
+    if n < 8:
+        pat = P[end_v]
+        seq = pat[6:8][-n:] if n <= 2 else pat[:n - 2] + pat[6:8]
+        return seq, [end_v + "(짧게)"]
+    cycles, r = divmod(n, 8)
+    pre = {"A": "B", "B": "A", "C": "B"}[end_v]
+    names = [end_v if (cycles - 1 - c) % 2 == 0 else pre for c in range(cycles)]
+    seq = []
+    for c, v in enumerate(names):
+        pat = list(P[v])
+        if c == 0 and r:
+            pat = [x for k, x in enumerate(pat) for _ in range(2 if k < r else 1)]
+        seq += pat
+    return seq, names
 CMELO_MINOR = ["bVImaj7", "bVII7", "i7", "i7", "bVImaj7", "bVII7", "iv7", "V7"]
 
 # 단조 곡에서는 나란한조(장조)의 진행을 쓴다: 장조 기준 숫자 -> 단조 으뜸음 기준 숫자
@@ -288,7 +349,8 @@ def royal_block(n, bi, nblocks):
     return seq, names
 
 
-def plan_pop_harmony(plan, prog, style, scale_mode, seg_df, day, form_key=None, intro_seed=None):
+def plan_pop_harmony(plan, prog, style, scale_mode, seg_df, day, form_key=None, intro_seed=None,
+                     chorus=None, pre=None):
     """
     pop의 마디별 코드를 화성 규칙으로 짠다.
     form_key="rock"이면 A메로·B메로·サビ·간주에 록 진행(ROCK: 4536·4516·6451·251)을 쓴다.
@@ -297,6 +359,7 @@ def plan_pop_harmony(plan, prog, style, scale_mode, seg_df, day, form_key=None, 
     """
     rock = form_key == "rock"
     chords = prog["chords"]
+    chorus_name, pre_name = pick_pop_harmony(intro_seed, scale_mode, chorus, pre)
     final_rn = prog.get("final", "i" if prog["mode"] == "minor" else "I")
 
     def to_key(tok):                                   # 장조 기준 진행 -> 이 곡의 으뜸음 기준
@@ -325,15 +388,16 @@ def plan_pop_harmony(plan, prog, style, scale_mode, seg_df, day, form_key=None, 
                 chorus_used.append({"bar": s, "bars": n, "variants": names})
                 ci += 1
         elif kind == "chorus":
-            pat, names = royal_block(n, ci, n_ch)
+            pat, names = chorus_block(chorus_name, n, ci, n_ch)
             seq[s:s + n] = [to_key(x) for x in pat]
             chorus_used.append({"bar": s, "bars": n, "variants": names})
             ci += 1
-        elif kind == "P":                                # B메로
+        elif kind == "P":                                # B메로(곡마다 고른 진행)
             if scale_mode == "minor":
-                seq[s:s + n] = [PRECHORUS_MINOR[j % len(PRECHORUS_MINOR)] for j in range(n)]
+                pp = PRE_POOL_MINOR[pre_name] or PRECHORUS_MINOR
             else:
-                seq[s:s + n] = [PRECHORUS[j % len(PRECHORUS)] for j in range(n)]
+                pp = PRE_POOL[pre_name] or PRECHORUS
+            seq[s:s + n] = [pp[j % len(pp)] for j in range(n)]
         elif kind == "D":                                # C메로
             pat = CMELO_MINOR if scale_mode == "minor" else CMELO
             seq[s:s + n] = [pat[j % len(pat)] for j in range(n)]
@@ -453,15 +517,19 @@ def plan_pop_harmony(plan, prog, style, scale_mode, seg_df, day, form_key=None, 
         if plan[s].get("only"):
             tag = {"drums": "인트로(드럼 카운트인 뒤 기타 합류 4마디)",
                    "guitar": "인트로(기타 4마디 → 드럼·베이스 합류 4마디)",
-                   "piano": "인트로(피아노 4마디 → 드럼·베이스 합류 4마디)"}.get(plan[s].get("opening"), "인트로")
+                   "piano": "인트로(피아노 4마디 → 드럼·베이스 합류 4마디)",
+                   "bass": "인트로(베이스 4마디 → 드럼·기타 합류 4마디)",
+                   "synth": "인트로(신스 패드 4마디 → 드럼·베이스·기타 아르페지오 합류 4마디)"}.get(plan[s].get("opening"), "인트로")
         if intro_info and s == 0:
             tag += f"(랜덤 진행 {intro_info['name']}, 시드 {intro_info['seed']})"
             if kind == "chorus":
                 ci += 1
         elif kind == "chorus":
             tag += (f"(록 진행 {'+'.join(chorus_used[ci]['variants'])})" if rock
-                    else f"(4536251-{'+'.join(chorus_used[ci]['variants'])})")
+                    else f"({chorus_name}-{'+'.join(chorus_used[ci]['variants'])})")
             ci += 1
+        elif kind == "P" and not rock:
+            tag += f"(B메로 진행 {pre_name})"
         elif rock and kind in ("V", "A0", "P", "K"):
             rk = {"A0": "V"}.get(kind, kind)
             tag += f"(록 진행 {'+'.join(rock_cycle(rk, n)[1])}" + (", 앞 8마디 느린 화성" if s in verse_info else "") + ")"
@@ -478,4 +546,7 @@ def plan_pop_harmony(plan, prog, style, scale_mode, seg_df, day, form_key=None, 
         lines.append(f"{s + 1:>3}~{s + n:<3} {tag}: {' '.join(seq[s:s + n])}")
     lines.append("[이음새] " + " / ".join(fixes))
     lines.append("[마루사] " + ("사용 - " if marusa["used"] else "") + marusa["reason"])
+    lines.append(f"[진행] 후렴 {'록 진행' if rock else chorus_name}, B메로 {'록 진행' if rock else pre_name}")
+    if intro_info is not None:
+        intro_info["chorus"], intro_info["prechorus"] = ("rock", "rock") if rock else (chorus_name, pre_name)
     return seq, lines, chorus_used, marusa, intro_info

@@ -50,4 +50,33 @@ object RecorderConfig {
 
     /** 최대 기록 시간(ms). 정지를 잊어도 이 시간이 지나면 저장하고 멈춘다. */
     const val MAX_RECORDING_MS = 6 * 60 * 60 * 1000L
+
+    // ---- 자동 걸음 기록(2026-11-24 사용자 지시) ----
+    // 켜 두면 백그라운드에서 기다리다가, 폰을 들고 밖에 나가 걸으면 기록을 시작한다.
+    // 1시간 기록하고, 그때도 걷고 있으면 1시간씩 늘린다(최대 MAX_RECORDING_MS). 정해 둔 시간 동안 움직이지 않으면 멈춘다.
+
+    /** 걷기 시작으로 볼 걸음 수: AUTO_START_WINDOW_MS 안에 이만큼 걸으면 밖인지 확인한다. */
+    const val AUTO_START_STEPS = 40
+    const val AUTO_START_WINDOW_MS = 2 * 60 * 1000L
+
+    /** 밖인지 확인: GPS가 이 정확도(m) 안으로 잡히면 밖이다(실내에서는 GPS가 거의 안 잡힌다). */
+    const val AUTO_OUTDOOR_ACCURACY_M = 30f
+    /** GPS를 기다리는 시간. 그 안에 안 잡히면 실내로 보고, AUTO_RETRY_COOLDOWN_MS 뒤에 다시 본다. */
+    const val AUTO_GPS_WAIT_MS = 90 * 1000L
+    const val AUTO_RETRY_COOLDOWN_MS = 3 * 60 * 1000L
+
+    /** 자동 기록 한 번의 길이와 늘리는 단위(1시간). 끝날 때 AUTO_MOVING_RECENT_MS 안에 움직였으면 늘린다. */
+    const val AUTO_SESSION_MS = 60 * 60 * 1000L
+    const val AUTO_EXTEND_MS = 60 * 60 * 1000L
+    const val AUTO_MOVING_RECENT_MS = 2 * 60 * 1000L
+
+    /** 움직이지 않으면 멈추는 시간(분). 설정에서 고른다(기본 7분, 사용자 지시 "5~10분"). */
+    val AUTO_IDLE_CHOICES_MIN = listOf(5, 7, 10)
+    const val AUTO_IDLE_DEFAULT_MIN = 7
+
+    /** 가속도로 움직임 판단(만보기가 없을 때 보조): |가속도 크기 - 9.81|의 지수평균이 이보다 크면 움직이는 중. */
+    const val AUTO_MOVE_ACC_THRESHOLD = 0.6
+
+    /** 기다리는 동안 만보기 값을 모아 보내는 최대 지연(마이크로초). 길수록 배터리를 덜 쓴다. */
+    const val AUTO_STEP_LATENCY_US = 20_000_000
 }

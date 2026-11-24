@@ -103,14 +103,25 @@ object PopSynth {
         if (hi / lo < 1.05) return Dsp.sosfilt(lpSos(0.5 * (lo + hi), q), x)
         val k = (ceil(ln(hi / lo) / ln(1.3)) + 1).coerceIn(2.0, 16.0).toInt()
         val levels = DoubleArray(k) { if (it == 0) lo else if (it == k - 1) hi else 10.0.pow(log10(lo) + (log10(hi) - log10(lo)) * it / (k - 1)) }
-        val outs = levels.map { Dsp.sosfilt(lpSos(it, q), x) }
+        // 필터 k개를 한 샘플씩 나란히 돌린다(예전처럼 k개 출력을 통째로 만들면 긴 패드 음 하나에 수십 MB가 든다).
+        // 계산은 sosfilt(직접형 II 전치, 구간 하나)와 같아서 결과도 같다.
+        val co = levels.map { lpSos(it, q).sec[0] }
+        val zl0 = DoubleArray(k); val zl1 = DoubleArray(k); val zr0 = DoubleArray(k); val zr1 = DoubleArray(k)
+        val yl = DoubleArray(k); val yr = DoubleArray(k)
         val out = Stereo(x.size)
         val lr = ln(hi / lo)
         for (i in 0 until x.size) {
+            val xl = x.l[i].toDouble(); val xr = x.r[i].toDouble()
+            for (j in 0 until k) {
+                val c = co[j]
+                val a = c[0] * xl + zl0[j]; zl0[j] = c[1] * xl - c[4] * a + zl1[j]; zl1[j] = c[2] * xl - c[5] * a
+                val b = c[0] * xr + zr0[j]; zr0[j] = c[1] * xr - c[4] * b + zr1[j]; zr1[j] = c[2] * xr - c[5] * b
+                yl[j] = a.toFloat().toDouble(); yr[j] = b.toFloat().toDouble()
+            }
             val pos = ln(fc[i] / lo) / lr * (k - 1)
             val i0 = pos.toInt().coerceIn(0, k - 2); val w = pos - i0
-            out.l[i] = (outs[i0].l[i] * (1 - w) + outs[i0 + 1].l[i] * w).toFloat()
-            out.r[i] = (outs[i0].r[i] * (1 - w) + outs[i0 + 1].r[i] * w).toFloat()
+            out.l[i] = (yl[i0] * (1 - w) + yl[i0 + 1] * w).toFloat()
+            out.r[i] = (yr[i0] * (1 - w) + yr[i0 + 1] * w).toFloat()
         }
         return out
     }
@@ -150,13 +161,21 @@ object PopSynth {
         return out
     }
 
+    /** 포먼트: 채널마다 따로 계산해 원래 자리에 덮어쓴다(전체 길이 스테레오 사본을 여러 개 만들지 않게) */
     private fun formant(x: Stereo, p: Patch): Stereo {
-        val y = Dsp.sosfilt(Dsp.butter(2, "high", p.highpass), x).scale(0.35)
-        for ((f, g) in p.formant!!.zip(listOf(0.7, 0.5, 0.3))) {
+        val hp = Dsp.butter(2, "high", p.highpass)
+        val bands = p.formant!!.zip(listOf(0.7, 0.5, 0.3)).map { (f, g) ->
             val fc = min(f * p.formantShift, 0.38 * SR)
-            y.add(Dsp.sosfilt(Dsp.butter(2, "band", fc * (1 - p.formantWidth), fc * (1 + p.formantWidth)), x), g)
+            Dsp.butter(2, "band", fc * (1 - p.formantWidth), fc * (1 + p.formantWidth)) to g
         }
-        return y
+        fun one(c: FloatArray): FloatArray {
+            val y = Dsp.sosfilt(hp, c); for (i in y.indices) y[i] *= 0.35f
+            for ((sos, g) in bands) Dsp.sosfiltAddInto(sos, c, y, g.toFloat())
+            return y
+        }
+        val l = one(x.l); System.arraycopy(l, 0, x.l, 0, l.size)
+        val r = one(x.r); System.arraycopy(r, 0, x.r, 0, r.size)
+        return x
     }
 
     /** 한쪽 채널을 ms만큼 늦춤(양수 = 오른쪽) */
@@ -169,33 +188,40 @@ object PopSynth {
         return x
     }
 
-    /** 핑퐁 딜레이: 반복음이 좌우를 번갈아, 오른쪽 탭은 offsetMs만큼 더 밀림. 반복될수록 어두워짐 */
-    fun pingpong(x: Stereo, delayS: Double, feedback: Double, offsetMs: Double, taps: Int): Stereo {
-        val n = x.size
-        val out = Stereo(n)
-        var tap = DoubleArray(n) { (x.l[it] + x.r[it]) / 2.0 }
+    /**
+     * 핑퐁 딜레이를 mix에 바로 더한다: 반복음이 좌우를 번갈아, 오른쪽 탭은 offsetMs만큼 더 밀림. 반복될수록 어두워짐.
+     * send는 좌우 평균(모노, 파이썬도 평균만 씀)이고 이 함수가 덮어쓴다. env(i)를 곱해 더한다(덕킹).
+     */
+    private fun pingpongInto(mix: Stereo, send: FloatArray, delayS: Double, feedback: Double, offsetMs: Double, taps: Int, env: (Int) -> Float) {
+        val n = send.size
+        val tap = send
         Dsp.sosfiltInPlace(Dsp.butter(2, "high", 250.0), tap)
-        for (i in 0 until n) tap[i] *= 0.7
+        for (i in 0 until n) tap[i] *= 0.7f
         val lp = Dsp.butter(1, "low", 4200.0)
         val off = (offsetMs * SR / 1000).toInt()
         for (k in 1..taps) {
-            if (k > 1) { Dsp.sosfiltInPlace(lp, tap); for (i in 0 until n) tap[i] *= feedback }
+            if (k > 1) { Dsp.sosfiltInPlace(lp, tap); val fb = feedback.toFloat(); for (i in 0 until n) tap[i] *= fb }
             val dly = Math.rint(k * delayS * SR).toInt() + (if (k % 2 == 0) off else 0)
             if (dly >= n) break
-            val ch = if (k % 2 == 1) out.l else out.r
-            for (i in dly until n) ch[i] += tap[i - dly].toFloat()
+            val ch = if (k % 2 == 1) mix.l else mix.r
+            for (i in dly until min(n, mix.size)) ch[i] += tap[i - dly] * env(i)
         }
+    }
+
+    /** 핑퐁 딜레이(스테레오 입력, 결과를 새로) */
+    fun pingpong(x: Stereo, delayS: Double, feedback: Double, offsetMs: Double, taps: Int): Stereo {
+        val out = Stereo(x.size)
+        pingpongInto(out, FloatArray(x.size) { ((x.l[it] + x.r[it]) / 2.0).toFloat() }, delayS, feedback, offsetMs, taps) { 1f }
         return out
     }
 
-    /** 합성한 잔향(고음이 더 빨리 사라지는 잡음)으로 컨볼루션 리버브 */
-    private fun reverb(x: Stereo, t60: Double, predelay: Double, seed: Long): Stereo {
+    /** 합성한 잔향(고음이 더 빨리 사라지는 잡음)으로 컨볼루션 리버브를 mix에 바로 더한다. send(모노)는 이 함수가 덮어쓴다 */
+    private fun reverbInto(mix: Stereo, send: FloatArray, t60: Double, predelay: Double, seed: Long, env: (Int) -> Float) {
         val rng = NpRandom(seed)
         val nIr = (t60 * SR).toInt()
         val pre = (predelay * SR).toInt()
-        val src = FloatArray(x.size) { ((x.l[it] + x.r[it]) / 2.0).toFloat() }
+        val src = send
         Dsp.sosfiltInPlace(Dsp.butter(2, "high", 200.0), src)
-        val chans = ArrayList<FloatArray>()
         for (c in 0 until 2) {
             val noise = DoubleArray(nIr) { rng.standardNormal() }
             val low = Dsp.low(noise, 2500.0)
@@ -207,19 +233,29 @@ object PopSynth {
                 ir[pre + i] = v; e += v * v
             }
             val s = sqrt(e); for (i in ir.indices) ir[i] = (ir[i] / s).toFloat().toDouble()
-            chans += Dsp.convolve(src, ir, x.size)
+            val y = Dsp.convolve(src, ir, mix.size)
+            val ch = if (c == 0) mix.l else mix.r
+            for (i in 0 until mix.size) ch[i] += y[i] * env(i)
         }
-        return Stereo(chans[0], chans[1])
+    }
+
+    /** 덕킹 커널(attack 뒤 release초에 걸쳐 돌아옴)의 누적(최대 1). 킥 덕킹은 여러 번 쓰여 한 번만 만든다 */
+    private fun duckAcc(trig: List<Double>, n: Int, release: Double, attack: Double = 0.004): FloatArray {
+        val idx = trig.map { (it * SR).toInt() }.filter { it in 0 until n }.toSortedSet()
+        val kl = (release * 5 * SR).toInt()
+        val ker = FloatArray(kl) { val t = it.toDouble() / SR; (min(t / attack, 1.0) * exp(-max(t - attack, 0.0) / release)).toFloat() }
+        val acc = FloatArray(n)
+        for (i in idx) { val m = min(kl, n - i); for (k in 0 until m) acc[i + k] += ker[k] }
+        for (i in 0 until n) if (acc[i] > 1f) acc[i] = 1f
+        return acc
     }
 
     /** 킥(trig)마다 depth만큼 내려갔다 release초에 걸쳐 돌아오는 게인(사이드체인 덕킹) */
     fun duckEnv(trig: List<Double>, n: Int, depth: Double, release: Double = 0.14, attack: Double = 0.004): FloatArray {
-        val idx = trig.map { (it * SR).toInt() }.filter { it in 0 until n }.toSortedSet()
-        val kl = (release * 5 * SR).toInt()
-        val ker = DoubleArray(kl) { val t = it.toDouble() / SR; min(t / attack, 1.0) * exp(-max(t - attack, 0.0) / release) }
-        val acc = DoubleArray(n)
-        for (i in idx) { val m = min(kl, n - i); for (k in 0 until m) acc[i + k] += ker[k] }
-        return FloatArray(n) { (1.0 - depth * min(acc[it], 1.0)).toFloat() }
+        val acc = duckAcc(trig, n, release, attack)
+        val d = depth.toFloat()
+        for (i in 0 until n) acc[i] = 1f - d * acc[i]
+        return acc
     }
 
     private fun activeRms(x: Stereo): Double {
@@ -240,16 +276,26 @@ object PopSynth {
         return if (p.formant != null) formant(bus, p) else bus
     }
 
-    /** FluidSynth로 연주한 나머지(fs, -1~1)에 신스 트랙을 합성해 섞는다(synth_mix). midi = 다시 읽은 전체 MIDI */
+    /**
+     * FluidSynth로 연주한 나머지(fs, -1~1)에 신스 트랙을 합성해 섞는다(synth_mix). midi = 다시 읽은 전체 MIDI.
+     * fs가 충분히 길면(끝 + 4초) 그 배열에 바로 섞는다(폰 메모리: 곡 하나 스테레오가 약 50MB라 사본을 줄인다).
+     * 보내기(딜레이·플레이트·홀)는 좌우 평균만 쓰이므로 모노로 모은다.
+     */
     fun mix(midi: MidiFile, fs: Stereo): Stereo {
         val rng = NpRandom(7)
         val n = max(fs.size, ((midi.endTime + 4.0) * SR).toInt())
-        val mix = fs.resized(n)
         val ref = activeRms(fs).takeIf { it > 0 } ?: 0.1
+        val mix = if (fs.size >= n) fs else fs.resized(n)
         val kicks = midi.insts.filter { it.drum }.flatMap { i -> i.notes.filter { it.pitch == 35 || it.pitch == 36 }.map { it.start } }
         val tempi = midi.tempi
         val beat = if (tempi.isNotEmpty()) 60.0 / Signal.mean(tempi.toDoubleArray()) else 0.5
-        val sends = mapOf("delay" to Stereo(n), "plate" to Stereo(n), "hall" to Stereo(n))
+        var delay: FloatArray? = null; var plate: FloatArray? = null; var hall: FloatArray? = null
+        fun send(arr: FloatArray?, bus: Stereo, g: Double): FloatArray {
+            val s = arr ?: FloatArray(n)
+            val gf = g.toFloat() * 0.5f
+            for (i in 0 until n) s[i] += (bus.l[i] + bus.r[i]) * gf
+            return s
+        }
         var hallDuck = 0.0
         var made = 0
         for (inst in midi.insts) {
@@ -264,23 +310,23 @@ object PopSynth {
             val env = duckEnv(trig, n, p.duck, p.duckRelease)
             for (i in 0 until n) { bus.l[i] *= env[i]; bus.r[i] *= env[i] }
             mix.add(bus)
-            if (p.sendDelay != 0.0) sends.getValue("delay").add(bus, p.sendDelay.toFloat().toDouble())
-            if (p.sendPlate != 0.0) sends.getValue("plate").add(bus, p.sendPlate.toFloat().toDouble())
-            if (p.sendHall != 0.0) { sends.getValue("hall").add(bus, p.sendHall.toFloat().toDouble()); hallDuck = max(hallDuck, p.duck * 0.6) }
+            if (p.sendDelay != 0.0) delay = send(delay, bus, p.sendDelay.toFloat().toDouble())
+            if (p.sendPlate != 0.0) plate = send(plate, bus, p.sendPlate.toFloat().toDouble())
+            if (p.sendHall != 0.0) { hall = send(hall, bus, p.sendHall.toFloat().toDouble()); hallDuck = max(hallDuck, p.duck * 0.6) }
             made++
         }
         if (made == 0) return fs
-        val dl = pingpong(sends.getValue("delay"), DELAY_BEATS * beat, DELAY_FB, DELAY_OFF_MS, DELAY_TAPS)
-        val de = duckEnv(kicks, n, 0.3)
-        for (i in 0 until n) { mix.l[i] += dl.l[i] * de[i]; mix.r[i] += dl.r[i] * de[i] }
+        val acc = duckAcc(kicks, n, 0.14)                          // 킥 덕킹(딜레이 0.3, 홀 hallDuck)
+        delay?.let { d -> pingpongInto(mix, d, DELAY_BEATS * beat, DELAY_FB, DELAY_OFF_MS, DELAY_TAPS) { i -> 1f - 0.3f * acc[i] } }
+        delay = null
         for ((i, fx) in listOf("plate", "hall").withIndex()) {
-            val s = sends.getValue(fx)
-            if (s.peak() > 0) {
+            val s = (if (fx == "plate") plate else hall) ?: continue
+            if (s.any { it != 0f }) {
                 val (t60, pre) = REVERB.getValue(fx)
-                val ret = reverb(s, t60, pre, 11L + i)
-                if (fx == "hall" && hallDuck != 0.0) { val he = duckEnv(kicks, n, hallDuck); for (k in 0 until n) { ret.l[k] *= he[k]; ret.r[k] *= he[k] } }
-                mix.add(ret)
+                val hd = if (fx == "hall") hallDuck.toFloat() else 0f
+                reverbInto(mix, s, t60, pre, 11L + i) { k -> 1f - hd * acc[k] }
             }
+            if (fx == "plate") plate = null else hall = null
         }
         var last = -1
         for (i in n - 1 downTo 0) if (max(abs(mix.l[i]), abs(mix.r[i])) > 1e-4) { last = i; break }

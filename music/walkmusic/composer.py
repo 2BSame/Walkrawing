@@ -8,6 +8,21 @@ import pandas as pd
 from .config import CONFIG
 from .progressions import parse_roman
 from .genres import CELLS, GENRES, MAJOR_SCALE, MINOR_SCALE
+
+COMP_STYLES = ("stab", "arp", "sustain", "pulse8")          # pop 반주 방식(곡마다 하나)
+COMP_KO = {"stab": "스탭", "arp": "분산화음", "sustain": "길게 깔기", "pulse8": "8분 펄스"}
+
+
+def pick_comp(G, cfg):
+    """pop 반주 방식: 장르 설정이 'auto'면 cfg['pop_comp'] 또는 intro_seed로 고른다."""
+    c = G.get("comp")
+    if c != "auto":
+        return c or "stab"
+    if cfg.get("pop_comp") in COMP_STYLES:
+        return cfg["pop_comp"]
+    seed = cfg.get("intro_seed")
+    rr = np.random.default_rng(int(seed) + 31337 if seed is not None else None)
+    return COMP_STYLES[int(rr.integers(len(COMP_STYLES)))]
 from .forms import DRUM_SOLO_MAX_SEC, FORMS, INTRO_KINDS, MOD_STEP, RUN_START_CADENCE, SOLO_STARTS
 from .harmony import interlude_bars, plan_pop_harmony, section_blocks, split_inv
 from .voicing import chord_tones, gtr_voicing, voice_chord
@@ -43,10 +58,13 @@ def compose_genre(seg_df, steps, day, prog, style, seed, out_path, genre, cfg=CO
                 intro_why = f"처음부터 달린 기록(첫 구간 케이던스 {cad0:.0f})이라 전원이 한 번에 들어감"
             else:
                 F["intro"] = SOLO_STARTS[int(np.random.default_rng(iseed + 1).integers(len(SOLO_STARTS)))]
+                if cfg.get("pop_intro") in SOLO_STARTS:         # 앨범: 곡끼리 시작 악기가 겹치지 않게 나눠 줌
+                    F["intro"] = cfg["pop_intro"]
                 first = "멈춤(케이던스 {:.0f})이라".format(cad0) if c0["kind"] == "stop" else \
                     "걷기(케이던스 {:.0f})라".format(cad0)
-                who = {"drums": "드럼이", "guitar": "기타가", "piano": "피아노가"}[F["intro"]]
-                intro_why = f"첫 구간이 {first} 한 악기씩 들어감 - {who} 먼저(드럼/기타/피아노는 시작 시드로 랜덤)"
+                who = {"drums": "드럼이", "guitar": "기타가", "piano": "피아노가", "bass": "베이스가",
+                       "synth": "신스 패드가"}[F["intro"]]
+                intro_why = f"첫 구간이 {first} 한 악기씩 들어감 - {who} 먼저(드럼/기타/피아노/베이스/신스 패드는 시작 시드로 랜덤)"
 
     # ---- 뼈대: 템포, 조, 음계, 구조 ----
     lo_bpm, hi_bpm = G["bpm_range"]
@@ -74,7 +92,9 @@ def compose_genre(seg_df, steps, day, prog, style, seed, out_path, genre, cfg=CO
     chorus_used, harmony_lines, marusa, intro_random = [], None, None, None
     if G.get("harmony") == "functional":
         bar_chords, harmony_lines, chorus_used, marusa, intro_random = plan_pop_harmony(
-            plan, prog, style, scale_mode, seg_df, day, form_key, cfg.get("intro_seed"))
+            plan, prog, style, scale_mode, seg_df, day, form_key, cfg.get("intro_seed"),
+            cfg.get("pop_chorus"), cfg.get("pop_pre"))
+    comp = pick_comp(G, cfg) if genre == "pop" else G.get("comp")
     lead_breaks = interlude_bars(plan) if "lead" in G["programs"] else set()   # 신스 리드 간주 마디
     if "lead" in G["programs"]:                               # 드럼 인트로의 전원 4마디: 리드가 훅 리프
         lead_breaks |= {i for i, pl in enumerate(plan) if pl.get("section") == "I"}
@@ -163,7 +183,7 @@ def compose_genre(seg_df, steps, day, prog, style, seed, out_path, genre, cfg=CO
             mix[extra] = (P[extra], 75, pan, 84)
     if "gtr" in P:
         mix["gtr"] = (P["gtr"], 45, 28, 102)                  # 리듬 기타: 왼쪽, 리버브 적게, 잘 들리게
-    if G.get("comp") == "arp":                                # 분산화음 테스트: 피아노·기타 음량을 낮춤(2026-11-21)
+    if comp in ("arp", "pulse8"):                             # 분산화음·8분 펄스: 피아노·기타 음량을 낮춤(2026-11-21)
         mix["keys"] = (mix["keys"][0], mix["keys"][1], mix["keys"][2], 84)    # 96 -> 84 (약 -2.3dB)
         if "gtr" in mix:
             mix["gtr"] = (mix["gtr"][0], mix["gtr"][1], mix["gtr"][2], 88)    # 102 -> 88 (약 -2.6dB)
@@ -269,7 +289,9 @@ def compose_genre(seg_df, steps, day, prog, style, seed, out_path, genre, cfg=CO
     _cv = G.get("connect")
     conn = set(_cv) if isinstance(_cv, (tuple, list, set)) else ({"bass", "keys", "gtr"} if _cv else set())
     connect = bool(conn)
-    arp_comp = G.get("comp") == "arp"                     # 분산화음 반주(테스트): 피아노·기타는 1박 화음 + 단음
+    arp_comp = comp == "arp"                              # 분산화음 반주: 피아노·기타는 1박 화음 + 단음
+    sus_comp = comp == "sustain"                          # 길게 깔기: 피아노는 반 마디·한 마디 화음, 기타는 1·3박에 길게
+    pulse_comp = comp == "pulse8"                         # 8분 펄스: 피아노는 8분마다 같은 화음(박만 세게), 기타는 뒷박에 짧게
     gap_pad = G.get("gap_fill") == "pad"                  # 스탭 사이를 채우는 패드(테스트)
     walk = {}
 
@@ -499,6 +521,10 @@ def compose_genre(seg_df, steps, day, prog, style, seed, out_path, genre, cfg=CO
                 # 분산화음 반주(2026-11-21 테스트): 화음은 1박에 한 번 쳐서 마디 내내 울리고, 2·3·4박은 화음 구성음
                 # 단음이 위아래로 걸어 다님(같은 화음을 다시 치는 '단 단단'은 드럼에 맡김). 기타는 그 사이 뒷박에 피킹
                 pat = [(0, 16)]
+            elif sus_comp:                                  # 길게 깔기: 단계 2부터 반 마디마다 다시 짚음
+                pat = [(0, 16)] if L < 2 else [(0, 8), (8, 8)]
+            elif pulse_comp and L >= 1:                     # 8분 펄스: 단계 1은 4분, 2부터 8분
+                pat = [(k, 2) for k in range(0, 16, 2)] if L >= 2 else [(0, 4), (4, 4), (8, 4), (12, 4)]
             elif L == 0:
                 pat = [(0, 16)]
             elif L == 1:
@@ -509,19 +535,24 @@ def compose_genre(seg_df, steps, day, prog, style, seed, out_path, genre, cfg=CO
                         [(0, 2), (4, 3), (7, 3), (12, 4)], [(0, 3), (3, 3), (8, 2), (11, 3), (14, 2)]]
                 pat = pats[int(prng.integers(len(pats)))]
             for p16, d16 in pat:
-                notes = nxt_vc() if (p16 == 14 and antic) else vc
-                hit(notes, p16, d16 * (0.8 if L >= 2 else 1.0), kv + (8 if p16 % 4 == 0 else 0), roll=0.004)
+                notes = nxt_vc() if (p16 == 14 and antic and not sus_comp) else vc
+                if sus_comp:
+                    hit(notes, p16, d16 * 0.98, kv - 6, roll=0.012)
+                elif pulse_comp:
+                    hit(notes, p16, d16 * 0.7, kv + (6 if p16 % 4 == 0 else -8), roll=0.003)
+                else:
+                    hit(notes, p16, d16 * (0.8 if L >= 2 else 1.0), kv + (8 if p16 % 4 == 0 else 0), roll=0.004)
                 if L >= 4:
                     hit([notes[-1] + 12], p16, d16 * 0.8, kv - 6)
             if arp_comp and L >= 2:                         # 2·3·4박: 화음 구성음 단음(분산화음)
                 arp_walk("keys", P["keys"], sorted(vc) + [sorted(vc)[0] + 12], (4, 8, 12), kv - 10)
-            elif "keys" in conn and 2 <= L <= 3:            # 스탭 사이 빈 곳을 코드 구성음으로 이어 줌(A·B·C메로)
+            elif "keys" in conn and 2 <= L <= 3 and not (sus_comp or pulse_comp):   # 스탭 사이를 코드 구성음으로 이어 줌
                 fill_gaps("keys", P["keys"], [p for p, _ in pat], vc, kv - 16, 3)
-            if gap_pad and L >= 2 and not arp_comp:
+            if gap_pad and L >= 2 and not (arp_comp or sus_comp):
                 # 스탭 사이 패드: 같은 화음을 마디 내내 깔고, 신스 엔진이 피아노·기타 화음이 칠 때마다 눌렀다가 틈에서 올림
                 for pitch in vc:
                     add("gapfill", 89, pitch, t0, 16 * s16 * 0.99, (46 + 3 * L) * fade, jitter=0)
-            for p16, d16 in (((0, 16),) if (arp_comp or L < 1) else ((0, 6), (10, 6))):
+            for p16, d16 in (((0, 16),) if (arp_comp or sus_comp or L < 1) else ((0, 6), (10, 6))):
                 add("keys", P["keys"], lh, pos(t0, p16, s16), d16 * s16 * leg, (kv - 4) * fade)
             # ---- 클린 기타 코드 스탭: 한 마디에 2~3번만, 맨 위 음이 선율처럼 움직이게 (2026-11-19 개편) ----
             # 예전처럼 같은 보이싱을 8·16분으로 계속 긁으면 같은 음만 '챙챙챙챙' 반복된다. 그래서
@@ -542,8 +573,21 @@ def compose_genre(seg_df, steps, day, prog, style, seed, out_path, genre, cfg=CO
                         add("gtr", P["gtr"], pitch, st + j * 0.007, max(d16 * s16 * 0.85 - j * 0.007, 0.05),
                             (vel - 3 * j) * fade, jitter=0.002, vmax=74)
 
-                if L == 1:
+                # 시작 부분(드럼·기타만 울리는 인트로): 피아노가 아직 없으니 기타가 반주 방식을 확실히 들려준다(2026-11-24)
+                in_open = bool(pl.get("only"))
+                if L == 1 and not in_open:
                     stab(gv, 0, 14, gvel - 8)                  # 한 번 울리게 둠
+                elif sus_comp:                                 # 길게 깔기: 1·3박에 길게 긁어 울리게 둠
+                    stab(gv, 0, 8, gvel - 2)
+                    stab(gv, 8, 7, gvel - 10)
+                elif pulse_comp:                               # 8분 펄스: 8분 뒷박에 짧게(시작 부분은 8분마다, 박에서 세게)
+                    for p16 in (range(0, 16, 2) if in_open else (2, 6, 10, 14)):
+                        stab(gv, p16, 1, gvel - (2 if p16 % 4 == 0 else 8))
+                elif arp_comp and in_open:                     # 분산화음 시작 부분: 1박에 긁고 8분마다 한 음씩 짚음
+                    stab(gv, 0, 2, gvel)
+                    top = gv[-1]
+                    up = next((p for p in range(top + 1, top + 4) if p % 12 in scale_pcs), top)
+                    arp_walk("gtr", P["gtr"], sorted(set(gv + [up])), (2, 4, 6, 8, 10, 12, 14), gvel - 6)
                 elif arp_comp:
                     # 분산화음 반주: 1박에 한 번 긁어 마디 내내 울리고, 단계 2~3은 8분 뒷박(2·6·10·14)에 단음 피킹.
                     # 피아노(4·8·12)와 번갈아 8분 흐름을 만든다. 후렴(단계 4)은 16분 아르페지오 기타가 있어 긁기만.
@@ -568,14 +612,15 @@ def compose_genre(seg_df, steps, day, prog, style, seed, out_path, genre, cfg=CO
             # ---- 일렉 기타(오버드라이브): 후렴에서만. 파워코드를 1박에 쳐서 한 마디 내내 울림 ----
             # (예전 팜뮤트 8분 칩·당김 연타는 같은 음 반복이라 뺐고, 4박 뒷박에 다음 코드를 당겨 치던 것도
             #  '3·4박에 뭔가 일어난다'는 피드백으로 뺐다 - 2026-11-21)
-            if "egtr" in P and L >= 4:
+            if "egtr" in P and L >= 4 and (comp == "stab" or not pl.get("only")):   # 시작 부분 파워코드는 스탭일 때만
                 r0 = in_range(root_pc, 40, 52, 46)
                 power = [r0, r0 + (iv[2] if len(iv) > 2 else 7), r0 + 12]
                 for j, pitch in enumerate(power):
                     add("egtr", P["egtr"], pitch, t0 + j * 0.006, 16 * s16 * 0.97, (74 - 3 * j) * fade, jitter=0.002)
-            if L >= 3:
+            if L >= 3 or (sus_comp and L >= 2):
+                # 신스 패드로 시작하는 인트로(2026-11-24): 패드가 주인공이라 조금 크게
                 for pitch in vc:
-                    add("pad", P["pad"], pitch + 12, t0, 16 * s16 * 0.99, (30 + 5 * L) * fade, jitter=0)
+                    add("pad", P["pad"], pitch + 12, t0, 16 * s16 * 0.99, (30 + 5 * L + (16 if pl.get("only") and "pad" in pl["only"] else 0)) * fade, jitter=0)
             if L >= 4:                                      # 기타 16분 아르페지오(3개씩 묶음)
                 tones = sorted(vc + [vc[0] + 12])
                 order = [0, 2, 4, 1, 3, 4, 0, 2, 4, 1, 3, 4, 2, 4, 3, 1]
@@ -1020,6 +1065,8 @@ def compose_genre(seg_df, steps, day, prog, style, seed, out_path, genre, cfg=CO
         "levels": "".join(str(pl["level"]) for pl in plan),
         "bar_chords": bar_chords, "chorus_royal_road": chorus_used or None,
         "harmony_lines": harmony_lines, "marusa": marusa, "intro_random": intro_random,
+        "comp": comp, "comp_name": COMP_KO.get(comp, comp),
+        "chorus_prog": (intro_random or {}).get("chorus"), "pre_prog": (intro_random or {}).get("prechorus"),
         "sections": [{"bar": s, "bars": n, "kind": kind, "sabi": bool(plan[s].get("sabi")),
                       "mod": bool(plan[s].get("mod"))} for kind, s, n in _blocks],
     }

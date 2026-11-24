@@ -51,6 +51,8 @@ object Player {
         "/library/${a.id}/${Pc.enc(t.file)}", Offline.file(context, a.id, t.file)?.path, a.coverPath,
         ownerAlbum = a.id, ownerOrder = t.order,
     )
+    /** 폰의 나만의 보관함(LocalMine) 곡: 복사해 둔 파일로 재생 */
+    fun songOf(context: Context, c: Mine, s: MineSong) = songOf(c, s).copy(localPath = LocalMine.songFile(context, c.id, s)?.path)
     fun songOf(c: Mine, s: MineSong) = Song(
         "m:${c.id}:${s.sid}", s.title, "${c.name} · ${genreName(s.genre)}", s.genre,
         "/library/_mine/${c.id}/${s.file}", null, c.songCover(s), ownerMine = c.id, ownerSid = s.sid,

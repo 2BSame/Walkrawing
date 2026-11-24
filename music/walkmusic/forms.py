@@ -34,13 +34,17 @@ MOD_STEP = 1                     # 転調: 마지막 サビ에서 올리는 반�
 #   나머지는 drums·guitar·piano 중 하나(랜덤, --intro-seed로 재현)로 한 악기씩 들어간다.
 INTRO_KINDS = {"normal": "화음 → 하이햇", "sabi": "サビ 시작(전원이 한 번에)",
                "drums": "드럼 카운트인(5초 이내) → 기타 → 전원",
-               "guitar": "기타 → 드럼·베이스 → 전원", "piano": "피아노 → 드럼·베이스 → 전원"}
+               "guitar": "기타 → 드럼·베이스 → 전원", "piano": "피아노 → 드럼·베이스 → 전원",
+               "bass": "베이스 → 드럼·기타 → 전원", "synth": "신스 패드 → 드럼·베이스·기타 아르페지오 → 전원"}
 # 한 악기씩 시작하는 인트로의 4마디 단계들: (단계, 울릴 트랙). 그 다음 4마디는 전원 + 리드 훅(섹션 I)
 # 드럼 인트로는 드럼 혼자 5초를 넘지 않게(2026-11-21 사용자 지시) 드럼 단독을 4마디 격자 밖의 예비 마디
 # (카운트인, DRUM_SOLO_MAX_SEC 안에 드는 1~2마디)로 빼고, 격자 첫 마디 1박에 기타가 들어온다.
 INTRO_STAGES = {"drums": [(4, ("drums", "gtr", "egtr"))],
                 "guitar": [(4, ("gtr", "arp")), (4, ("gtr", "arp", "drums", "bass"))],
-                "piano": [(3, ("keys",)), (4, ("keys", "drums", "bass"))]}
+                "piano": [(3, ("keys",)), (4, ("keys", "drums", "bass"))],
+                # 2026-11-24 "다 북으로 시작하는데? 다른 악기도 넣어서": 베이스 먼저, 신스 패드 먼저
+                "bass": [(4, ("bass",)), (4, ("bass", "drums", "gtr"))],
+                "synth": [(3, ("pad",)), (4, ("pad", "arp", "drums", "bass"))]}
 DRUM_SOLO_MAX_SEC = 5.0
-SOLO_STARTS = ("drums", "guitar", "piano")       # auto에서 한 악기씩 시작할 때 고르는 후보
+SOLO_STARTS = ("drums", "guitar", "piano", "bass", "synth")       # auto에서 한 악기씩 시작할 때 고르는 후보
 RUN_START_CADENCE = 150          # 첫 구간 케이던스가 이 이상이면 '처음부터 달림'

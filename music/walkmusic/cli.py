@@ -43,11 +43,17 @@ def to_jsonable(o):
 
 
 def run(data, out_dir, seed=None, check_only=False, true_steps=None, true_dist=None,
-        audio="mp3", genre="lofi", cfg=CONFIG, form="auto", daw=False, intro_seed=None, intro="auto"):
+        audio="mp3", genre="lofi", cfg=CONFIG, form="auto", daw=False, intro_seed=None, intro="auto", comp=None,
+        chorus=None, pre=None):
     """불러온 데이터 한 건으로 전체 단계를 실행. 반환: summary dict.
     intro_seed: pop 시작 섹션 랜덤 진행의 시드(없으면 실행할 때마다 새로 뽑음).
     intro: pop 시작 방식(auto = 곡 구성의 기본값, normal / sabi / drums)."""
     cfg = dict(cfg, intro_seed=intro_seed, intro_mode=intro if intro in INTRO_KINDS else None)
+    if comp:
+        cfg["pop_comp"] = comp
+    for key, v in (("pop_chorus", chorus), ("pop_pre", pre)):    # 이름 또는 번호(0부터)
+        if v is not None:
+            cfg[key] = int(v) if str(v).lstrip("-").isdigit() else v
     present = [k for k in ("acc", "loc", "grav", "ped") if data.get(k) is not None and len(data[k])]
     aligned, basis, origin = align_times([data[k] for k in present])
     frames = dict(zip(present, aligned))
@@ -236,6 +242,12 @@ def main():
                     help="pop 시작 방식: auto(처음부터 달린 기록만 sabi, 나머지는 drums/guitar/piano 랜덤), "
                          "normal(화음 -> 하이햇), sabi(サビ 시작, 전원이 한 번에), drums(드럼 -> 기타 -> 전원), "
                          "guitar(기타 -> 드럼·베이스 -> 전원), piano(피아노 -> 드럼·베이스 -> 전원)")
+    ap.add_argument("--comp", choices=["stab", "arp", "sustain", "pulse8"], default=None,
+                    help="pop 반주 방식(생략하면 곡마다 시드로 고름): stab 스탭, arp 분산화음, sustain 길게 깔기, pulse8 8분 펄스")
+    ap.add_argument("--chorus", default=None,
+                    help="pop 후렴 진행: 4536251, 1564, 6451, 4563, '4361(Just the Two of Us)' 또는 번호 0~4(생략하면 시드로)")
+    ap.add_argument("--pre", default=None,
+                    help="pop B메로 진행: 장조 6543-2345·2345·4536-25·6415, 단조 4-5-b6-b7·b6-b7-1·4-b6-b7-b3 또는 번호(생략하면 시드로)")
     ap.add_argument("--intro-seed", type=int, default=None,
                     help="pop 시작 섹션 랜덤 진행의 시드(생략하면 실행할 때마다 새로 뽑음, 출력된 시드로 재현)")
     ap.add_argument("--daw", action="store_true",
@@ -265,7 +277,7 @@ def main():
                 data = load_recording(p)
                 s = run(data, os.path.join(base, data["label"]), args.seed, args.check,
                         audio=audio, genre=args.genre, form=args.form, daw=args.daw, intro_seed=args.intro_seed,
-                        intro=args.intro)
+                        intro=args.intro, comp=args.comp, chorus=args.chorus, pre=args.pre)
                 if args.check:
                     rows.append({"기록": data["label"], "경고": len(s["warnings"])})
                 else:
@@ -296,4 +308,4 @@ def main():
                 "label": "synthetic", "files": None}
     out = args.out or os.path.join("output", data["label"])
     run(data, out, args.seed, args.check, args.true_steps, args.true_dist, audio, args.genre, form=args.form,
-        daw=args.daw, intro_seed=args.intro_seed, intro=args.intro)
+        daw=args.daw, intro_seed=args.intro_seed, intro=args.intro, comp=args.comp, chorus=args.chorus, pre=args.pre)

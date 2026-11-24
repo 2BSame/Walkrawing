@@ -4,7 +4,9 @@ import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.Spinner
 import androidx.appcompat.app.AlertDialog
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
@@ -28,7 +30,7 @@ object Actions {
     fun trackMenu(act: AppActivity, a: Album, t: Track): List<Pair<String, () -> Unit>> = listOf(
         (if (!t.done) "!" else "") + "▶ 재생" to { Player.play(act, listOf(Player.songOf(act, a, t))) },
     ) + (if (PC_FEATURES) listOf((if (!t.done || !Library.online || a.id.startsWith("phone_")) "!" else "") + "나만의 보관함으로…" to { toMine(act, a, t) })
-        else emptyList()) + listOf(
+        else listOf((if (!t.done) "!" else "") + "나만의 보관함에 담기…" to { toLocalMine(act, a, t) })) + listOf(
         (if (a.making || !(Library.online || a.id.startsWith("phone_"))) "!" else "") + "곡 삭제" to { deleteTrack(act, a, t) },
     )
 
@@ -57,6 +59,29 @@ object Actions {
             }
         }
 
+    /** 폰의 나만의 보관함에 담기: 모음집을 고르거나 새 이름을 지어 곡 하나를 복사해 둔다(원래 앨범에도 남음) */
+    fun toLocalMine(act: AppActivity, a: Album, t: Track) {
+        val names = Library.mine.map { "${it.name} (${it.songs.size}곡)" } + "＋ 새 보관함 만들기…"
+        val spinner = Spinner(act).apply { adapter = ArrayAdapter(act, android.R.layout.simple_spinner_dropdown_item, names) }
+        val newName = EditText(act).apply { hint = "새 보관함 이름(예: 출근길 노래)"; setSingleLine() }
+        val box = vbox(act, padDp = 20, gapDp = 8) {
+            add(text(act, "'${t.title}'을(를) 담을 보관함을 고르거나, 새 보관함 이름을 지으세요. 곡은 복사해 두므로 원래 앨범을 지워도 남습니다.", 14f, C.MUTED))
+            add(spinner); add(newName)
+        }
+        AlertDialog.Builder(act).setTitle("나만의 보관함에 담기").setView(box)
+            .setNegativeButton("취소", null)
+            .setPositiveButton("담기") { _, _ ->
+                act.run(null) {
+                    val idx = spinner.selectedItemPosition
+                    val typed = newName.text.toString().trim()
+                    val id = if (idx < Library.mine.size && typed.isEmpty()) Library.mine[idx].id
+                             else LocalMine.create(act, typed.ifBlank { "나의 보관함" })
+                    val name = withContext(Dispatchers.IO) { LocalMine.addSong(act, id, a, t) }
+                    act.toast("'$name'에 담았습니다.")
+                }
+            }.show()
+    }
+
     /** 나만의 보관함으로: 모음집 고르기(또는 새로) + 옮기기 / 앨범에도 남기기 */
     fun toMine(act: AppActivity, a: Album, t: Track) {
         val names = Library.mine.map { "${it.name} (${it.songs.size}곡)" } + "＋ 새 모음집 만들기…"
@@ -82,18 +107,20 @@ object Actions {
             .show()
     }
 
-    fun newMine(act: AppActivity) = prompt(act, "새 모음집", "", "만들기") { name ->
-        act.run("모음집을 만들었습니다.") { Pc.post("/api/mine", JSONObject().put("name", name)) }
+    fun newMine(act: AppActivity) = prompt(act, if (PC_FEATURES) "새 모음집" else "새 보관함 이름", "", "만들기") { name ->
+        act.run(if (PC_FEATURES) "모음집을 만들었습니다." else "보관함을 만들었습니다.") {
+            if (PC_FEATURES) Pc.post("/api/mine", JSONObject().put("name", name)) else LocalMine.create(act, name)
+        }
     }
 
-    fun renameMine(act: AppActivity, c: Mine) = prompt(act, "모음집 이름 바꾸기", c.name, "바꾸기") { name ->
-        act.run(null) { Pc.post("/api/mine/${c.id}", JSONObject().put("name", name)) }
+    fun renameMine(act: AppActivity, c: Mine) = prompt(act, "이름 바꾸기", c.name, "바꾸기") { name ->
+        act.run(null) { if (PC_FEATURES) Pc.post("/api/mine/${c.id}", JSONObject().put("name", name)) else LocalMine.rename(act, c.id, name) }
     }
 
     fun deleteMine(act: AppActivity, c: Mine) =
         confirm(act, "모음집을 지울까요?", "'${c.name}'과(와) 담아 둔 곡 ${c.songs.size}개를 지웁니다. 되돌릴 수 없습니다. 원래 앨범에 남아 있는 곡은 그대로입니다.", "모음집 삭제", true) {
             act.run("모음집을 지웠습니다.") {
-                Pc.delete("/api/mine/${c.id}")
+                if (PC_FEATURES) Pc.delete("/api/mine/${c.id}") else LocalMine.delete(act, c.id)
                 Player.drop(act) { it.ownerMine == c.id }
                 if (act.current() is MineScreen) act.pop()
             }
@@ -102,7 +129,7 @@ object Actions {
     fun removeSong(act: AppActivity, c: Mine, s: MineSong) =
         confirm(act, "모음집에서 지울까요?", "'${s.title}'을(를) 이 모음집에서 지웁니다(복사해 둔 곡 파일도 지움). 원래 앨범에 남아 있으면 거기서는 그대로입니다.", "삭제", true) {
             act.run("지웠습니다.") {
-                Pc.delete("/api/mine/${c.id}/songs/${s.sid}")
+                if (PC_FEATURES) Pc.delete("/api/mine/${c.id}/songs/${s.sid}") else LocalMine.removeSong(act, c.id, s.sid)
                 Player.drop(act) { it.ownerSid == s.sid }
             }
         }

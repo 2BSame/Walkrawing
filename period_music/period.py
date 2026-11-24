@@ -84,7 +84,8 @@ def main():
             print("[건너뜀] 이 기간에는 걸은 기록이 없다")
             continue
         works.chart(kind, unit, os.path.join(out_dir, "걸음그래프.png"))
-        jobs = works.plan_jobs(kind, unit, genres, out_dir, with_tracks=not a.theme_only)
+        jobs = works.assign_pop(works.plan_jobs(kind, unit, genres, out_dir, with_tracks=not a.theme_only),
+                                P.unit_seed(unit))     # pop 곡끼리 반주·후렴·B메로가 겹치지 않게
         results = works.run_jobs(jobs, audio=a.audio != "none", workers=a.workers)
         works.write_docs(kind, unit, results, out_dir, source)
         for r in sorted(results, key=lambda r: (r["genre"], r["no"])):

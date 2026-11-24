@@ -56,6 +56,11 @@ import java.util.TimeZone
  *  5. 화면 켜짐/꺼짐, Doze, 절전 모드, 배터리, 끊김을 Events.csv에 남겨 나중에 원인을 찾는다.
  *
  * 스레드 규칙: Session의 모든 필드와 파일은 작업 스레드(worker)에서만 만진다.
+ *
+ * 자동 걸음 기록(ACTION_AUTO_ON, 2026-11-24 사용자 지시): 켜 두면 서비스가 포그라운드로 남아 만보기만 보며 기다린다(Watcher).
+ * 2분에 40걸음쯤 걸으면 GPS로 밖인지 확인하고(실내는 GPS가 거의 안 잡힘), 밖이면 기록을 시작한다(Session.auto).
+ * 1시간 기록하고, 그때도 걷고 있으면 1시간씩 늘린다. 정해 둔 시간(5·7·10분) 움직이지 않으면 멈추고 다시 기다린다.
+ * 위치 포그라운드 서비스는 백그라운드에서 새로 시작할 수 없어서, 앱 화면에서 켤 때 한 번 시작해 계속 유지한다.
  */
 class RecordingService : Service() {
 
@@ -63,10 +68,14 @@ class RecordingService : Service() {
         const val ACTION_START = "com.walkrawing.recorder.action.START"
         const val ACTION_STOP = "com.walkrawing.recorder.action.STOP"
         const val ACTION_MARK = "com.walkrawing.recorder.action.MARK"
+        const val ACTION_AUTO_ON = "com.walkrawing.recorder.action.AUTO_ON"
+        const val ACTION_AUTO_OFF = "com.walkrawing.recorder.action.AUTO_OFF"
         private const val EXTRA_SOURCE = "source"
         private const val CHANNEL_ID = "recording"
         private const val NOTIFICATION_ID = 1
         private const val TAG = "WalkRecorder"
+        private const val AUTO_TITLE = "자동 걸음 기록 켜짐"
+        private const val AUTO_WAITING = "기다리는 중: 밖에서 걷기 시작하면 기록합니다"
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(
@@ -82,6 +91,16 @@ class RecordingService : Service() {
             context.startService(Intent(context, RecordingService::class.java)
                 .setAction(ACTION_MARK).putExtra(EXTRA_SOURCE, "button"))
         }
+
+        /** 자동 걸음 기록 켜기(앱 화면에서 부른다: 위치 포그라운드 서비스는 앱이 보일 때만 시작할 수 있다) */
+        fun autoOn(context: Context) {
+            ContextCompat.startForegroundService(
+                context, Intent(context, RecordingService::class.java).setAction(ACTION_AUTO_ON))
+        }
+
+        fun autoOff(context: Context) {
+            context.startService(Intent(context, RecordingService::class.java).setAction(ACTION_AUTO_OFF))
+        }
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -89,6 +108,10 @@ class RecordingService : Service() {
     private var handler: Handler? = null
     private var session: Session? = null          // 작업 스레드에서만 읽고 쓴다
     private var lastNotification: Notification? = null
+    @Volatile private var autoMode = false        // 자동 걸음 기록 켜짐
+    @Volatile private var recording = false       // 기록 중(메인 스레드에서도 읽는다)
+    @Volatile private var fgsTypes: String? = null
+    private var watcher: Watcher? = null          // 작업 스레드에서만 읽고 쓴다
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -96,6 +119,8 @@ class RecordingService : Service() {
         when (intent?.action) {
             ACTION_START -> startRecording()
             ACTION_STOP -> stopRecording(intent.getStringExtra(EXTRA_SOURCE) ?: "user")
+            ACTION_AUTO_ON -> startAuto()
+            ACTION_AUTO_OFF -> stopAuto()
             ACTION_MARK -> {
                 val source = intent.getStringExtra(EXTRA_SOURCE) ?: "button"
                 handler?.post { session?.mark(source) }
@@ -108,8 +133,19 @@ class RecordingService : Service() {
         return START_NOT_STICKY
     }
 
+    /** 작업 스레드가 없으면 만든다(메인 스레드에서). */
+    private fun ensureWorker(): Handler {
+        handler?.let { return it }
+        val thread = HandlerThread("walk-recorder").apply { start() }
+        val h = Handler(thread.looper)
+        worker = thread
+        handler = h
+        return h
+    }
+
+    /** 손으로 시작한 기록(기록 화면의 시작 버튼). 자동 기록이 기다리는 중이면 기다림을 멈추고 기록한다. */
     private fun startRecording() {
-        if (handler != null) {
+        if (recording) {
             // 이미 기록 중. startForegroundService 약속을 지키려고 같은 알림으로 다시 부른다.
             lastNotification?.let { enterForeground(it) }
             return
@@ -118,36 +154,203 @@ class RecordingService : Service() {
         val types = enterForeground(notification)
         if (types == null) {
             RecorderStatus.lastResult = getString(R.string.error_foreground)
-            stopSelf()
+            if (!autoMode) stopSelf()
             return
         }
-        val thread = HandlerThread("walk-recorder").apply { start() }
-        val h = Handler(thread.looper)
-        worker = thread
-        handler = h
+        fgsTypes = types
+        recording = true
+        val h = ensureWorker()
         h.post {
-            try {
-                session = Session(h, types).also { it.begin() }
-            } catch (e: Exception) {
-                Log.e(TAG, "기록 시작 실패", e)
-                RecorderStatus.lastResult = getString(R.string.error_start, e.message ?: e.javaClass.simpleName)
-                session = null
-                mainHandler.post { shutdown() }
-            }
+            watcher?.stop(); watcher = null
+            beginSession(h, types, auto = false)
+        }
+    }
+
+    /** 작업 스레드에서: 기록 한 번 시작 */
+    private fun beginSession(h: Handler, types: String, auto: Boolean) {
+        try {
+            session = Session(h, types, auto).also { it.begin() }
+        } catch (e: Exception) {
+            Log.e(TAG, "기록 시작 실패", e)
+            RecorderStatus.lastResult = getString(R.string.error_start, e.message ?: e.javaClass.simpleName)
+            session = null
+            recording = false
+            mainHandler.post { afterSession() }
         }
     }
 
     private fun stopRecording(reason: String) {
         val h = handler
         if (h == null) {
-            stopSelf()
+            if (!autoMode) stopSelf()
             return
         }
         h.post {
             session?.finish(reason)
             session = null
-            mainHandler.post { shutdown() }
+            recording = false
+            mainHandler.post { afterSession() }
         }
+    }
+
+    /** 메인 스레드: 기록이 끝난 뒤. 자동 기록이 켜져 있으면 다시 기다리고, 아니면 서비스를 끝낸다. */
+    private fun afterSession() {
+        if (!autoMode) { shutdown(); return }
+        if (recording) return
+        RecorderStatus.autoState = AUTO_WAITING
+        enterForeground(buildNotification(AUTO_TITLE, AUTO_WAITING, waiting = true))
+        val h = ensureWorker()
+        h.post { if (session == null && watcher == null && autoMode) watcher = Watcher(h).also { it.start() } }
+    }
+
+    // ------------------------------------------------------------------------
+    // 자동 걸음 기록
+    // ------------------------------------------------------------------------
+
+    private fun startAuto() {
+        autoMode = true
+        RecorderStatus.autoRunning = true
+        if (recording) {
+            lastNotification?.let { enterForeground(it) }   // 기록 중이면 그대로. 끝나면 기다림으로 넘어간다
+            return
+        }
+        val types = enterForeground(buildNotification(AUTO_TITLE, AUTO_WAITING, waiting = true))
+        if (types == null) {
+            RecorderStatus.lastResult = getString(R.string.error_foreground)
+            autoMode = false
+            RecorderStatus.autoRunning = false
+            stopSelf()
+            return
+        }
+        fgsTypes = types
+        val h = ensureWorker()
+        h.post { if (session == null && watcher == null && autoMode) watcher = Watcher(h).also { it.start() } }
+    }
+
+    private fun stopAuto() {
+        autoMode = false
+        RecorderStatus.autoRunning = false
+        RecorderStatus.autoState = ""
+        val h = handler
+        if (h == null) { if (!recording) stopSelf(); return }
+        h.post {
+            watcher?.stop(); watcher = null
+            val s = session
+            if (s != null && s.auto) { s.finish("auto_off"); session = null; recording = false }
+            if (session == null) mainHandler.post { shutdown() }
+        }
+    }
+
+    /** 작업 스레드에서(Watcher가 밖에서 걷는 것을 알아챘을 때): 자동 기록 시작 */
+    private fun startAutoSession(h: Handler) {
+        watcher?.stop(); watcher = null
+        if (session != null || !autoMode) return
+        recording = true
+        RecorderStatus.autoState = "자동 기록 시작"
+        beginSession(h, fgsTypes ?: "auto", auto = true)
+    }
+
+    /** 기다리는 동안 상태 글을 화면·알림에 */
+    private fun setAutoState(text: String) {
+        RecorderStatus.autoState = text
+        mainHandler.post {
+            if (!recording && autoMode) {
+                val n = buildNotification(AUTO_TITLE, text, waiting = true)
+                lastNotification = n
+                (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIFICATION_ID, n)
+            }
+        }
+    }
+
+    /**
+     * 자동 걸음 기록의 기다림(작업 스레드에서만): 만보기만 본다(배터리를 덜 쓰게 몇십 초씩 모아 받음).
+     * AUTO_START_WINDOW_MS 안에 AUTO_START_STEPS 걸음 → GPS로 밖인지 확인 → 밖이면 기록 시작.
+     */
+    private inner class Watcher(private val h: Handler) : SensorEventListener, LocationListener {
+        private val sm = getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        private val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        private val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        // 깨우는 만보기(wake-up)가 있으면 그것: 화면이 꺼져 있어도 모아 둔 걸음을 받아 볼 수 있다
+        private val stepSensor: Sensor? = if (!hasStepPermission()) null else
+            sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER, true) ?: sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
+        private val history = ArrayDeque<Pair<Long, Long>>()      // (시각 ms, 누적 걸음)
+        private var checking = false
+        private var cooldownUntil = 0L
+        private var stopped = false
+        private val wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Walkrawing:auto-check").apply { setReferenceCounted(false) }
+        private val timeout = Runnable { if (checking) endCheck(outdoor = false) }
+
+        fun start() {
+            if (stepSensor == null) {
+                setAutoState(if (!hasStepPermission()) "신체 활동 권한이 없어 걸음을 알 수 없습니다(설정에서 허용해 주세요)"
+                             else "이 폰에는 만보기 센서가 없어 자동으로 시작할 수 없습니다")
+                return
+            }
+            sm.registerListener(this, stepSensor, SensorManager.SENSOR_DELAY_NORMAL, RecorderConfig.AUTO_STEP_LATENCY_US, h)
+            setAutoState(AUTO_WAITING)
+        }
+
+        fun stop() {
+            stopped = true
+            runCatching { sm.unregisterListener(this) }
+            h.removeCallbacks(timeout)
+            if (checking) { checking = false; runCatching { lm.removeUpdates(this) } }
+            if (wake.isHeld) wake.release()
+        }
+
+        override fun onSensorChanged(e: SensorEvent) {
+            if (stopped) return
+            val now = SystemClock.elapsedRealtime()
+            val t = (e.timestamp / 1_000_000L).let { if (it in 1..now) it else now }   // 모아 받은 값은 걸은 시각으로
+            history.addLast(t to e.values[0].toLong())
+            while (history.size > 1 && t - history.first().first > RecorderConfig.AUTO_START_WINDOW_MS) history.removeFirst()
+            val walked = history.last().second - history.first().second
+            if (!checking && now >= cooldownUntil && walked >= RecorderConfig.AUTO_START_STEPS) beginCheck()
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) {}
+
+        @SuppressLint("MissingPermission")   // 바로 아래에서 권한을 확인한다
+        private fun beginCheck() {
+            val fine = hasPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+            // 위치 권한이 없거나 위치(GPS)가 꺼져 있으면 밖인지 확인할 수 없다 → 걷기만으로 시작한다
+            if (!fine || LocationManager.GPS_PROVIDER !in lm.allProviders || !lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                endCheck(outdoor = true); return
+            }
+            checking = true
+            setAutoState("걷기 시작함: 밖인지 확인하는 중(GPS)")
+            wake.acquire(RecorderConfig.AUTO_GPS_WAIT_MS + 10_000L)
+            try {
+                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000L, 0f, this, h.looper)
+            } catch (e: Exception) {
+                Log.w(TAG, "자동 기록 GPS 확인 실패", e)
+                endCheck(outdoor = true); return
+            }
+            h.postDelayed(timeout, RecorderConfig.AUTO_GPS_WAIT_MS)
+        }
+
+        private fun endCheck(outdoor: Boolean) {
+            if (checking) { checking = false; runCatching { lm.removeUpdates(this) } }
+            h.removeCallbacks(timeout)
+            if (wake.isHeld) wake.release()
+            if (stopped) return
+            if (outdoor) startAutoSession(h)
+            else {
+                cooldownUntil = SystemClock.elapsedRealtime() + RecorderConfig.AUTO_RETRY_COOLDOWN_MS
+                history.clear()
+                setAutoState("실내로 보여 기다리는 중(${RecorderConfig.AUTO_RETRY_COOLDOWN_MS / 60_000}분 뒤 다시 확인)")
+            }
+        }
+
+        override fun onLocationChanged(l: Location) {
+            if (!checking || stopped) return
+            if (l.hasAccuracy() && l.accuracy <= RecorderConfig.AUTO_OUTDOOR_ACCURACY_M) endCheck(outdoor = true)
+        }
+
+        override fun onProviderEnabled(provider: String) {}
+        override fun onProviderDisabled(provider: String) {}
+        @Deprecated("Deprecated in Java")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
     }
 
     /** 메인 스레드에서 부른다. */
@@ -161,8 +364,10 @@ class RecordingService : Service() {
 
     override fun onDestroy() {
         // 정지 버튼 없이 시스템이 서비스를 끝낸 경우에도 파일을 닫고 상태를 남긴다.
+        RecorderStatus.autoRunning = false
         handler?.let { h ->
             h.post {
+                watcher?.stop(); watcher = null
                 session?.finish("service_destroyed")
                 session = null
             }
@@ -224,7 +429,7 @@ class RecordingService : Service() {
         return names.joinToString("|")
     }
 
-    private fun buildNotification(title: String, text: String?): Notification {
+    private fun buildNotification(title: String, text: String?, waiting: Boolean = false): Notification {
         val nm = (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
         if (nm.getNotificationChannel(CHANNEL_ID) == null) {
             nm.createNotificationChannel(NotificationChannel(
@@ -237,6 +442,21 @@ class RecordingService : Service() {
             .setAction(ACTION_STOP).putExtra(EXTRA_SOURCE, "notification"), flags)
         val mark = PendingIntent.getService(this, 2, Intent(this, RecordingService::class.java)
             .setAction(ACTION_MARK).putExtra(EXTRA_SOURCE, "notification"), flags)
+        if (waiting) {
+            val off = PendingIntent.getService(this, 3, Intent(this, RecordingService::class.java).setAction(ACTION_AUTO_OFF), flags)
+            return NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_walk)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setSilent(true)
+                .setCategory(NotificationCompat.CATEGORY_SERVICE)
+                .setContentIntent(open)
+                .addAction(0, "자동 끄기", off)
+                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+                .build()
+        }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_walk)
             .setContentTitle(title)
@@ -269,6 +489,7 @@ class RecordingService : Service() {
     private inner class Session(
         private val h: Handler,
         private val fgsTypes: String,
+        val auto: Boolean = false,
     ) : SensorEventListener, LocationListener {
 
         private val sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
@@ -346,6 +567,14 @@ class RecordingService : Service() {
         private var lastNotifyMs = 0L
         private var finished = false
 
+        // 자동 기록: 마지막으로 움직인 시각(만보기·가속도), 끝낼 시각(1시간씩 늘어남), 멈추는 기준
+        private var lastMoveMs = SystemClock.elapsedRealtime()
+        private var deadlineMs = startElapsedMs + RecorderConfig.AUTO_SESSION_MS
+        private val idleMs = AutoRecord.idleMin(this@RecordingService) * 60_000L
+        private var accEma = 0.0
+        private var lastStepCount: Long? = null
+        private var stopping = false
+
         private val screenReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 when (intent.action) {
@@ -384,6 +613,7 @@ class RecordingService : Service() {
                 sampleRateMs = RecorderConfig.ACC_SAMPLING_US / 1000,
             )
             store.writeMetadata(dir, metadata)
+            if (auto) event("auto_start", "idle_min=${idleMs / 60_000} session_min=${RecorderConfig.AUTO_SESSION_MS / 60_000}")
             event("start", listOf(
                 "sdk=${Build.VERSION.SDK_INT}",
                 "device=${Build.MANUFACTURER} ${Build.MODEL}",
@@ -479,7 +709,14 @@ class RecordingService : Service() {
             guard {
                 val now = SystemClock.elapsedRealtimeNanos()
                 when (e.sensor.type) {
-                    Sensor.TYPE_ACCELEROMETER -> writeXyz(acc, e, now)
+                    Sensor.TYPE_ACCELEROMETER -> {
+                        writeXyz(acc, e, now)
+                        if (auto) {                                    // 만보기가 없거나 늦을 때 움직임 보조 판단
+                            val m = kotlin.math.sqrt((e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]).toDouble())
+                            accEma = 0.98 * accEma + 0.02 * kotlin.math.abs(m - SensorManager.GRAVITY_EARTH)
+                            if (accEma > RecorderConfig.AUTO_MOVE_ACC_THRESHOLD) lastMoveMs = SystemClock.elapsedRealtime()
+                        }
+                    }
                     Sensor.TYPE_LINEAR_ACCELERATION -> writeXyz(linAcc, e, now)
                     Sensor.TYPE_GYROSCOPE -> writeXyz(gyro, e, now)
                     Sensor.TYPE_GRAVITY -> writeXyz(grav, e, now)
@@ -494,6 +731,8 @@ class RecordingService : Service() {
                         val t = if (stepFirst) now else clock.apply(e.timestamp)
                         stepFirst = false
                         val n = steps.toSession(e.values[0].toLong())
+                        if (lastStepCount != null && n != lastStepCount) lastMoveMs = SystemClock.elapsedRealtime()
+                        lastStepCount = n
                         phoneSteps = n
                         ped.stats.onEvent(t)
                         ped.sink.write(SensorLoggerFormat.pedometerRow(
@@ -579,8 +818,37 @@ class RecordingService : Service() {
                     updateNotification()
                     lastNotifyMs = nowMs
                 }
-                if (nowMs - startElapsedMs >= RecorderConfig.MAX_RECORDING_MS) stopRecording("max_duration")
+                if (nowMs - startElapsedMs >= RecorderConfig.MAX_RECORDING_MS) stopOnce("max_duration")
+                if (auto) autoCheck(nowMs)
             }
+        }
+
+        /** 자동 기록: 움직이지 않으면 멈춤, 1시간이 되면 그때도 걷고 있을 때만 1시간 더 */
+        private fun autoCheck(nowMs: Long) {
+            if (stopping) return
+            if (nowMs - lastMoveMs >= idleMs) {
+                event("auto_stop", "idle ${(nowMs - lastMoveMs) / 1000}s")
+                stopOnce("auto_idle"); return
+            }
+            if (nowMs >= deadlineMs) {
+                val moving = nowMs - lastMoveMs <= RecorderConfig.AUTO_MOVING_RECENT_MS
+                val room = deadlineMs + RecorderConfig.AUTO_EXTEND_MS - startElapsedMs <= RecorderConfig.MAX_RECORDING_MS
+                if (moving && room) {
+                    deadlineMs += RecorderConfig.AUTO_EXTEND_MS
+                    event("auto_extend", "until_min=${(deadlineMs - startElapsedMs) / 60_000}")
+                } else {
+                    event("auto_stop", if (moving) "max" else "time")
+                    stopOnce("auto_time"); return
+                }
+            }
+            val left = (deadlineMs - nowMs) / 60_000
+            RecorderStatus.autoState = "자동 기록 중 · ${left}분 남음(움직이지 않고 ${idleMs / 60_000}분이면 멈춤)"
+        }
+
+        private fun stopOnce(reason: String) {
+            if (stopping) return
+            stopping = true
+            stopRecording(reason)
         }
 
         private fun batteryDetail(): String {
@@ -622,7 +890,7 @@ class RecordingService : Service() {
             phoneSteps?.let { parts += getString(R.string.notif_steps, it) }
             parts += locAccuracy?.let { String.format(Locale.ROOT, "GPS ±%.0fm", it) } ?: "GPS -"
             if (acc.stats.gapsOverWarn > 0) parts += getString(R.string.notif_gaps, acc.stats.gapsOverWarn)
-            val n = buildNotification(getString(R.string.notif_recording), parts.joinToString(" · "))
+            val n = buildNotification(if (auto) "자동 걸음 기록 중" else getString(R.string.notif_recording), parts.joinToString(" · "))
             lastNotification = n
             (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIFICATION_ID, n)
         }
@@ -658,7 +926,7 @@ class RecordingService : Service() {
                 Log.e(TAG, "기록 중 오류", e)
                 if (!finished) {
                     warn(getString(R.string.error_write, e.message ?: e.javaClass.simpleName))
-                    stopRecording("write_error")
+                    stopOnce("write_error")
                 }
             }
         }

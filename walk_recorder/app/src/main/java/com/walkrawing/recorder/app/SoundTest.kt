@@ -41,15 +41,7 @@ object SoundTest {
     fun nextGenre(ctx: Context) = GENRES[prefs(ctx).getInt("next", 0) % GENRES.size]
 
     /** 앱에 든 사운드폰트를 파일로(FluidSynth는 파일 경로로 읽는다). 크기가 같으면 다시 쓰지 않는다 */
-    fun soundfont(ctx: Context): File {
-        val out = File(ctx.filesDir, "sound/walkrawing.sf3")
-        val len = ctx.assets.openFd("sound/walkrawing.sf3").use { it.length }
-        if (!out.isFile || out.length() != len) {
-            out.parentFile!!.mkdirs()
-            ctx.assets.open("sound/walkrawing.sf3").use { i -> out.outputStream().use { o -> i.copyTo(o) } }
-        }
-        return out
-    }
+    fun soundfont(ctx: Context): File = Examples.unpackAsset(ctx, "sound/walkrawing.sf3", File(ctx.filesDir, "sound/walkrawing.sf3"))
 
     /** 앱에 든 국악 녹음(assets/sound/gugak)을 파일로 풀어 둔다. 파일 수가 같으면 다시 풀지 않는다 */
     fun gugakDir(ctx: Context): File {
@@ -65,25 +57,34 @@ object SoundTest {
     /** MIDI(+새 장르 곡) → 장르별 마무리 → -1dBFS 16비트 PCM(스테레오 섞어 담음, 44.1kHz) */
     fun renderPcm(ctx: Context, genre: String, midi: ByteArray, ngSong: NewGenres.NgSong?): ShortArray {
         val dir = File(ctx.cacheDir, "sound_test").apply { mkdirs() }
+        Step.set("악기 소리(사운드폰트) 꺼내는 중")
         val sf = soundfont(ctx)
+        Step.set("소리 엔진 불러오는 중")
+        NativeAudio.load()
+        var part = 0
         val fluid = NgMix.Fluid { m, rv ->
+            part++
             val mid = File(dir, "part.mid").apply { writeBytes(m) }
             val wav = File(dir, "part.wav")
+            Step.set("$genre: 악기 연주 중(FluidSynth $part)")
             NativeAudio.render(sf, mid, wav, reverb = rv)
+            Step.set("$genre: 연주한 소리 읽는 중($part)")
             val pcm = readWav16(wav); wav.delete(); mid.delete()
             val n = pcm.size / 2
             Stereo(FloatArray(n) { pcm[2 * it] / 32768f }, FloatArray(n) { pcm[2 * it + 1] / 32768f })
         }
         val mixed: Stereo = if (ngSong != null) {
-            val gugak = if (genre == "pungak") GugakBank(gugakDir(ctx)) else null
+            val gugak = if (genre == "pungak") { Step.set("국악 녹음 꺼내는 중"); GugakBank(gugakDir(ctx)) } else null
             NgMix.render(ngSong, fluid, gugak)
         } else Mixdown.renderClassic(genre, midi, fluid)
+        Step.set("$genre: 소리 마무리 중")
         return Mixdown.toPcm16(mixed)
     }
 
     /** renderPcm → MP3 파일. 돌려주는 값은 16비트 샘플 수(채널 합) */
     fun renderMp3(ctx: Context, genre: String, midi: ByteArray, ngSong: NewGenres.NgSong?, out: File): Int {
         val pcm = renderPcm(ctx, genre, midi, ngSong)
+        Step.set("$genre: MP3로 저장 중")
         NativeAudio.writeMp3(pcm, out)
         return pcm.size
     }

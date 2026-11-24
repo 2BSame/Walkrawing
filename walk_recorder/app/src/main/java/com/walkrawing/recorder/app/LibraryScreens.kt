@@ -11,8 +11,8 @@ class LibraryScreen(act: AppActivity) : Screen(act) {
     override fun signature() = sigAlbums() + sigMine()
 
     override fun build(): View = page("보관함") {
-        val tab = if (PC_FEATURES) sub ?: "albums" else "albums"          // 나만의 보관함은 PC 보관함 기능
-        if (PC_FEATURES) add(segment(act, listOf("albums" to "앨범", "mine" to "나만의 보관함"), tab) { sub = it; act.redraw() })
+        val tab = sub ?: "albums"
+        add(segment(act, listOf("albums" to "앨범", "mine" to "나만의 보관함"), tab) { sub = it; act.redraw() })
         connectionBanner(act)?.let { add(it) }
         if (tab == "mine") {
             add(hint(act, "앨범의 곡을 골라 담아 두는 나만의 모음집입니다. 곡 파일을 따로 복사해 두므로 원래 앨범을 지워도 남습니다."))
@@ -22,7 +22,7 @@ class LibraryScreen(act: AppActivity) : Screen(act) {
                     background = round(C.BG, 8f, act, C.LINE)
                 }, -1, act.dp(150))
                 add(text(act, "새 모음집", 14f, bold = true))
-                setOnClickListener { if (Library.online) Actions.newMine(act) else act.toast("PC에 연결되어야 만들 수 있습니다.") }
+                setOnClickListener { if (Library.online || !PC_FEATURES) Actions.newMine(act) else act.toast("PC에 연결되어야 만들 수 있습니다.") }
             }
             add(grid(act, Library.mine.map { mineCard(act, it) } + newCard))
         } else {
@@ -72,9 +72,9 @@ class AlbumScreen(act: AppActivity, private val id: String) : Screen(act) {
                 if (Offline.has(act, a.id)) " · 폰에 있음" else ""))
             if (a.making || a.status == "failed") { add(progress(act, a.done, a.total, !a.making)); add(hint(act, a.progressText)) }
             if (showDetail) add(detailPanel(a))
-            else add(hint(act, "표지를 누르면 걸음 데이터가 나옵니다. 곡 오른쪽 ⋯ 에서 나만의 보관함으로 옮기거나 곡을 지울 수 있습니다."))
+            else add(hint(act, "표지를 누르면 걸음 데이터가 나옵니다. 곡 오른쪽 ⋯ 에서 나만의 보관함에 담거나 곡을 지울 수 있습니다."))
             add(hbox(act, 8) {
-                add(button(act, "▶ 전체 재생", primary = true) { Player.play(act, a.doneTracks.map { Player.songOf(act, a, it) }) }
+                add(button(act, "▶ 전체 재생", primary = true) { Player.play(act, a.doneTracks.map { Player.songOf(act, a, it) }); act.openNowPlaying() }
                     .apply { isEnabled = a.doneTracks.isNotEmpty() }, 0, -2, 1f)
                 if (PC_FEATURES && !a.id.startsWith("phone_")) add(button(act, if (Offline.has(act, a.id)) "폰에 있음" else "폰에 받기") {
                     if (Offline.has(act, a.id)) Actions.removeOffline(act, a) else Actions.download(act, a)
@@ -90,7 +90,7 @@ class AlbumScreen(act: AppActivity, private val id: String) : Screen(act) {
             a.tracks.forEachIndexed { i, t ->
                 val line = if (t.done) t.line else if (t.status == "failed") "만들지 못함: ${t.error}" else "${genreName(t.genre)} · 만드는 중…"
                 add(trackRow(act, i + 1, t.title, line, if (t.done) t.seconds else 0.0, Player.isPlaying("a:${a.id}:${t.order}"), t.done,
-                    { Player.play(act, done.map { Player.songOf(act, a, it) }, done.indexOf(t)) }, { Actions.trackMenu(act, a, t) }))
+                    { Player.play(act, done.map { Player.songOf(act, a, it) }, done.indexOf(t)); act.openNowPlaying() }, { Actions.trackMenu(act, a, t) }))
             }
         }
     }
@@ -145,22 +145,22 @@ class MineScreen(act: AppActivity, private val id: String) : Screen(act) {
         return vbox(act, padDp = 18, gapDp = 12) {
             add(text(act, "‹ 나만의 보관함", 14f, C.MUTED).apply { setOnClickListener { act.pop() } })
             val cover = CoverView(act)
-            cover.show(act.scope, c.id, c.name, c.coverPath)
+            cover.show(act.scope, c.id, c.name, c.coverPath, if (PC_FEATURES) null else LocalMine.coverFile(act, c.id))
             add(hbox(act) { add(cover, act.dp(200), act.dp(200)); gravity = Gravity.CENTER })
             add(text(act, "나만의 보관함", 13f, C.ACCENT2, bold = true))
             add(text(act, c.name, 26f, bold = true))
             add(hint(act, "${c.songs.size}곡 · ${mmss(c.songs.sumOf { it.seconds })} · 만든 날 ${c.created}"))
             add(hbox(act, 8) {
-                add(button(act, "▶ 전체 재생", primary = true) { Player.play(act, c.songs.map { Player.songOf(c, it) }) }.apply { isEnabled = c.songs.isNotEmpty() }, 0, -2, 1f)
+                add(button(act, "▶ 전체 재생", primary = true) { Player.play(act, c.songs.map { Player.songOf(act, c, it) }); act.openNowPlaying() }.apply { isEnabled = c.songs.isNotEmpty() }, 0, -2, 1f)
                 add(button(act, "이름 바꾸기") { Actions.renameMine(act, c) }, 0, -2, 1f)
             })
             add(button(act, "모음집 삭제", danger = true) { Actions.deleteMine(act, c) })
-            if (c.songs.isEmpty()) add(hint(act, "아직 담은 곡이 없습니다. 앨범의 곡 오른쪽 ⋯ 에서 '나만의 보관함으로'를 누르세요."))
+            if (c.songs.isEmpty()) add(hint(act, "아직 담은 곡이 없습니다. 앨범의 곡 오른쪽 ⋯ 에서 '나만의 보관함에 담기'를 누르세요."))
             c.songs.forEachIndexed { i, s ->
                 add(trackRow(act, i + 1, s.title, "${s.line} · ${s.albumTitle}", s.seconds, Player.isPlaying("m:${c.id}:${s.sid}"), true,
-                    { Player.play(act, c.songs.map { Player.songOf(c, it) }, i) },
+                    { Player.play(act, c.songs.map { Player.songOf(act, c, it) }, i); act.openNowPlaying() },
                     { listOfNotNull(
-                        "▶ 재생" to { Player.play(act, listOf(Player.songOf(c, s))) },
+                        "▶ 재생" to { Player.play(act, listOf(Player.songOf(act, c, s))); act.openNowPlaying() },
                         if (Library.albums.any { it.id == s.albumId }) "원래 앨범 열기" to { act.push(AlbumScreen(act, s.albumId)) } else null,
                         "모음집에서 삭제" to { Actions.removeSong(act, c, s) },
                     ) }))

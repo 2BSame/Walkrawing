@@ -144,6 +144,21 @@ object Dsp {
         }
     }
     fun sosfilt(s: Sos, x: FloatArray): FloatArray { val y = x.copyOf(); sosfiltInPlace(s, y); return y }
+    /** y[i] += g · sosfilt(s, x)[i] (거른 결과를 따로 만들지 않고 바로 더함: 긴 곡에서 메모리를 아낀다) */
+    fun sosfiltAddInto(s: Sos, x: FloatArray, y: FloatArray, g: Float) {
+        val n = s.sec.size
+        val z0 = DoubleArray(n); val z1 = DoubleArray(n)
+        for (i in x.indices) {
+            var v = x[i].toDouble()
+            for (j in 0 until n) {
+                val c = s.sec[j]
+                val yi = c[0] * v + z0[j]
+                z0[j] = c[1] * v - c[4] * yi + z1[j]; z1[j] = c[2] * v - c[5] * yi
+                v = yi
+            }
+            y[i] += v.toFloat() * g
+        }
+    }
     fun sosfilt(s: Sos, x: Stereo) = Stereo(sosfilt(s, x.l), sosfilt(s, x.r))
 
     fun low(x: DoubleArray, f: Double, order: Int = 2) = sosfilt(butter(order, "low", f), x)

@@ -47,6 +47,41 @@ object PhoneMaker {
         return best
     }
 
+    // pop 여러 버전(2026-11-24 사용자 지시 "팝도 여러 종류가 있잖아, 기본만 나오게 하지 말고 여러 버전 섞이게"):
+    // 앨범 안의 pop 곡마다 곡 구성과 시작 방식을 다르게 한다(섞은 순서는 앨범 시드로 정해져 같은 앨범은 다시 만들어도 같다)
+    private val POP_FORMS = listOf("basic", "sabi", "jpop", "rock")
+    // 시작 악기: 음악 세션이 엔진에 베이스 먼저·신스 패드 먼저를 더했다(2026-11-24)
+    private val POP_INTROS = listOf("drums", "guitar", "piano", "bass", "synth", "normal")
+    private val FORM_KO = mapOf("basic" to "기본", "sabi" to "후렴 시작", "jpop" to "J-pop 정석", "rock" to "록·애니송")
+    private val INTRO_KO = mapOf("drums" to "드럼 먼저", "guitar" to "기타 먼저", "piano" to "피아노 먼저", "bass" to "베이스 먼저",
+        "synth" to "신스 패드 먼저", "normal" to "다 같이", "sabi" to "후렴부터")
+
+    /** 곡 하나의 시드: 묶음 시드·만들 때의 무작위 값·곡 순서를 섞은 CRC32(0 이상, 파이썬 엔진의 시드와 같은 범위) */
+    fun songSeed(base: Long, salt: Long, index: Int): Long =
+        java.util.zip.CRC32().apply { update("$base|$salt|$index".toByteArray()) }.value
+
+    /** pop 곡마다 다른 구성·시작 방식을 붙인다. 돌려주는 값은 (작업, 버전 설명 또는 null) */
+    fun varyPop(jobs: List<Period.Job>, rng: Random): List<Pair<Period.Job, String?>> {
+        val forms = POP_FORMS.shuffled(rng)
+        val intros = POP_INTROS.shuffled(rng)
+        // 반주 방식(스탭·분산화음·길게 깔기·8분 펄스)과 후렴·B메로 진행도 곡마다 다르게(음악 세션이 엔진에 넣은 선택지)
+        val comps = com.walkrawing.engine.Composer.COMP_STYLES.shuffled(rng)
+        val prog0 = rng.nextInt(1000)
+        var k = 0
+        return jobs.map { j ->
+            if (j.genre != "pop") j to null
+            else {
+                val f = forms[k % forms.size]
+                val intro = if (f == "sabi") "sabi" else intros[k % intros.size]          // 후렴 시작 구성은 후렴부터
+                k++
+                val comp = comps[(k - 1) % comps.size]
+                Period.Job(j.no, j.name, j.unit, j.seed, j.genre, j.sec, j.what, form = f, intro = intro,
+                    introSeed = (j.seed + 7919L * k) % 1_000_000, comp = comp, chorus = prog0 + k, pre = prog0 + k) to
+                    "${FORM_KO[f]} · ${INTRO_KO[intro]} · ${com.walkrawing.engine.Composer.COMP_KO[comp] ?: comp}"
+            }
+        }
+    }
+
     private val cache = HashMap<String, Period.Record?>()
 
     private fun toRecord(ctx: Context, s: SessionInfo): Period.Record? = cache.getOrPut(s.name) {
@@ -64,32 +99,21 @@ object PhoneMaker {
         recordOf(Examples.file(ctx, name), Examples.key(name), m?.let { "${it.groupValues[1]} ${it.groupValues[2]}:${it.groupValues[3]}:${it.groupValues[4]}" })
     }
 
-    private fun recordOf(zip: File, source: String, fallbackStart: String?): Period.Record? {
-        run {
-            val a = Analysis.analyze(zip)
-            val start = a.start ?: fallbackStart ?: return null
-            val day = a.day
-            val segs = a.segments
-            val amps = segs.indices.map { k ->
-                val v = ArrayList<Double>()
-                for (i in 0 until a.steps.size) if (a.steps.seg[i] == k) v += abs(a.steps.amp[i])
-                val pick = if (v.size > 80) List(80) { v[Math.rint(it * (v.size - 1) / 79.0).toInt()] } else v
-                pick.map { com.walkrawing.engine.Signal.pyRound(it, 4) }
-            }
-            return Period.Record(a.label, start, a.startHour, day, if (day == null) emptyList() else segs, if (day == null) emptyList() else amps, source, gpsPath(a))
-        }
-    }
-
-    /** 걸음 3D 영상용 GPS 경로(정리된 위치, 시간은 ms) */
-    private fun gpsPath(a: com.walkrawing.engine.WalkAnalysis): List<com.walkrawing.engine.Walk3D.PathPoint> {
-        val g = a.gps ?: return emptyList()
-        return List(g.size) { com.walkrawing.engine.Walk3D.PathPoint(g.lat[it], g.lon[it], g.t[it] * 1000.0) }
-    }
+    private fun recordOf(zip: File, source: String, fallbackStart: String?): Period.Record? =
+        Period.recordOf(Analysis.analyze(zip), source, fallbackStart)
 
     /** 끝난 기록을 모두 분석한다(오래 걸림: 백그라운드에서) */
-    fun records(ctx: Context): List<Period.Record> =
-        (Uploads.sessions(ctx).filter { Uploads.finished(it) }.mapNotNull { runCatching { toRecord(ctx, it) }.getOrNull() } +
-            Examples.names(ctx).mapNotNull { runCatching { exampleRecord(ctx, it) }.getOrNull() }).sortedBy { it.start }
+    /** 마지막 records()에서 읽지 못한 기록과 이유(화면에 보여 준다) */
+    var readErrors: List<String> = emptyList(); private set
+
+    fun records(ctx: Context): List<Period.Record> {
+        val errs = ArrayList<String>()
+        fun <T> tryRead(name: String, f: () -> T?): T? = try { f() } catch (e: Throwable) { errs += "$name: ${e.message ?: e.javaClass.simpleName}"; null }
+        val out = Uploads.sessions(ctx).filter { Uploads.finished(it) }.mapNotNull { s -> tryRead(s.name) { toRecord(ctx, s) } } +
+            Examples.names(ctx).mapNotNull { n -> tryRead("예시 " + n.removeSuffix(".zip")) { exampleRecord(ctx, n) } }
+        readErrors = errs
+        return out.sortedBy { it.start }
+    }
 
     /** 하루·주간·월간 카드: 기록이 있는 날/주/달 */
     class Card(val id: String, val title: String)
@@ -109,21 +133,46 @@ object PhoneMaker {
         require(unit.walked) { "이 기간에는 걸은 기록이 없습니다." }
         val id = "phone_" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
         val dir = Offline.dir(ctx, id).apply { mkdirs() }
-        val rng = Random(Period.unitSeed(unit))
-        val jobs: List<Period.Job> = if (kind == "day") {
-            listOf(Period.Job(0, "01_${target.substring(5)}", unit, Period.unitSeed(unit), "pop", 120.0, "${unit.title} 하루"))
+        // 만들 때마다 다르게(2026-11-24 사용자 지시): 새 무작위 값(salt)을 섞어 장르 순서와 곡마다의 시드를 정한다.
+        // 곡 시드가 시작 진행·멜로디 모티프·조·진행 고르기를 정하므로, 곡끼리도 만들 때마다도 달라진다. salt는 album.json에 남긴다.
+        val salt = java.security.SecureRandom().nextLong()
+        val rng = Random(salt xor Period.unitSeed(unit))
+        // 곡 목록(작업, 곡 제목). 장르는 곡마다 랜덤(pop 최소 2곡, 이웃 곡끼리 컨셉이 안 겹치게)
+        val plan: List<Pair<Period.Job, String>> = if (kind == "day") {
+            // PC(make_album.plan)와 같다: 그날 전체 한 곡(150초) + 기록이 여럿이면 기록마다 한 곡(120초)
+            val d = LocalDate.parse(target)
+            val mine = recs.filter { it.date == target }.sortedBy { it.start }
+            val seed = Period.unitSeed(unit)
+            val first = ArrayList<Pair<Period.Job, String>>()
+            first += Period.Job(1, "01_하루_${target}_pop", unit, seed, "pop", 150.0, "그날 전체") to "${d.monthValue}월 ${d.dayOfMonth}일 하루"
+            if (mine.size > 1) mine.forEachIndexed { i, r ->
+                val hm = r.start.substring(11, 16)
+                first += Period.Job(i + 2, "%02d_%s_pop".format(i + 2, hm.replace(":", "")), Period.dayUnit(d, listOf(r)), seed, "pop", 120.0, "기록 하나") to "$hm 걸음"
+            }
+            val gs = randomGenres(first.size, rng)
+            first.mapIndexed { i, (j, t) -> Period.Job(j.no, j.name.removeSuffix("_pop") + "_" + gs[i], j.unit, j.seed, gs[i], j.sec, j.what) to t }
         } else {
             val first = Period.planJobs(kind, unit, listOf("pop"))
             val gs = randomGenres(first.size, rng)
-            first.mapIndexed { i, j -> Period.Job(j.no, j.name.removeSuffix("_pop") + "_" + gs[i], j.unit, j.seed, gs[i], j.sec, j.what) }
+            first.mapIndexed { i, j ->
+                val nj = Period.Job(j.no, j.name.removeSuffix("_pop") + "_" + gs[i], j.unit, j.seed, gs[i], j.sec, j.what)
+                nj to nj.name.substringAfter('_').removeSuffix("_" + nj.genre)
+            }
         }
+        val seeded = plan.mapIndexed { i, (j, _) ->
+            Period.Job(j.no, j.name, j.unit, songSeed(Period.unitSeed(unit), salt, i), j.genre, j.sec,
+                j.what.replace("(주간 시드: 같은 조·모티프)", ""), j.form, j.intro, j.introSeed)
+        }
+        val (jobs, popNotes) = varyPop(seeded, rng).let { v -> v.map { it.first } to v.map { it.second } }
         val tracks = JSONArray()
-        jobs.forEachIndexed { i, j ->
+        plan.forEachIndexed { i, (_, trackTitle) ->
+            val j = jobs[i]
+            Step.set("곡 ${i + 1}/${jobs.size} 작곡 중(${j.genre})")
             val c = Period.compose(j)
             val file = "${j.name}.mp3"
             val n = SoundTest.renderMp3(ctx, j.genre, c.midi, c.ng, File(dir, file))
-            tracks.put(JSONObject().put("order", i + 1).put("title", j.name.substringAfter('_').removeSuffix("_" + j.genre)).put("what", j.what)
-                .put("status", "done").put("file", file).put("genre", j.genre).put("form", c.form).put("key", c.key).put("bpm", c.bpm)
+            tracks.put(JSONObject().put("order", i + 1).put("title", trackTitle).put("what", j.what)
+                .put("status", "done").put("file", file).put("genre", j.genre).put("form", popNotes[i] ?: c.form).put("key", c.key).put("bpm", c.bpm)
                 .put("bpm_peak", c.bpmPeak).put("seconds", n / 2 / 44100.0).put("progression", c.progression))
             onProgress(i + 1, jobs.size)
         }
@@ -140,7 +189,7 @@ object PhoneMaker {
         val used = recs.filter { it.date in dates && it.day != null }
         val album = JSONObject().put("id", id).put("target", target).put("detail", detail)
             .put("dates", JSONArray(unit.dates)).put("recordings", JSONArray().also { a -> used.forEach { a.put(JSONObject().put("session", it.source).put("date", it.date)) } })
-            .put("phone", true).put("title", title).put("scope", scope).put("genre", if (kind == "day") "pop" else "random")
+            .put("phone", true).put("title", title).put("scope", scope).put("genre", "random").put("seed_salt", salt)
             .put("demo", false).put("status", "done").put("done", jobs.size).put("total", jobs.size).put("cover", "")
             .put("created", LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))).put("tracks", tracks)
         File(dir, "album.json").writeText(album.toString())

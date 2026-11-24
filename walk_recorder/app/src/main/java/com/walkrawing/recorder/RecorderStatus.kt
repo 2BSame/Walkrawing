@@ -34,6 +34,14 @@ object RecorderStatus {
     /** 마지막으로 끝난 기록의 이름과 이유. 화면에 보여 준다. */
     @Volatile
     var lastResult: String? = null
+
+    /** 자동 걸음 기록이 서비스에서 돌고 있는지(앱 프로세스가 죽으면 false로 돌아간다) */
+    @Volatile
+    var autoRunning: Boolean = false
+
+    /** 자동 걸음 기록 상태 글(예: "기다리는 중", "밖인지 확인하는 중(GPS)", "자동 기록 중 · 34분 남음") */
+    @Volatile
+    var autoState: String = ""
 }
 
 /** 기록 폴더 위치: /sdcard/Android/data/com.walkrawing.recorder/files/sessions/ (USB·adb로 꺼낼 수 있다) */

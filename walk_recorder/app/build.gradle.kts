@@ -25,6 +25,12 @@ android {
     // AGP 9는 srcDir에 Provider를 넣으면 거부한다 → 폴더(File)로 넘긴다. 복사는 아래 copyCoverStudio(preBuild 전)가 한다
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/coverAssets").get().asFile)
 
+    // 사운드폰트(SF3)·예시 기록(zip)은 압축하지 않고 넣는다: 이미 압축된 파일이라 줄지 않고, 압축하면 assets.openFd로 열 수 없다
+    androidResources { noCompress += listOf("sf3", "zip", "ogg") }
+
+    // 단위 테스트 메모리를 폰 수준으로 묶는다(largeHeap 보통 512MB): 곡 마무리(MixSmokeTest)가 이 안에서 돌아야 한다
+    testOptions { unitTests.all { it.maxHeapSize = "384m" } }
+
     buildFeatures {
         buildConfig = true   // Metadata.csv에 앱 버전을 남긴다
     }

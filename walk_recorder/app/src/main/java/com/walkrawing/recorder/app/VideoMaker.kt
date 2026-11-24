@@ -68,8 +68,11 @@ object VideoMaker {
         // 1) 곡
         onProgress("곡을 만드는 중…", 0.0)
         val unit = Period.dayUnit(day, recs.filter { it.date == date })
-        val genre = if (opt.genre == "random") PhoneMaker.randomGenres(3, java.util.Random(Period.unitSeed(unit))).last() else opt.genre
-        val job = Period.Job(0, "video_$date", unit, Period.unitSeed(unit), genre, 120.0, "${unit.title} 영상")
+        // 만들 때마다 다른 곡(앨범과 같은 방식: 새 무작위 값으로 장르·곡 시드)
+        val salt = java.security.SecureRandom().nextLong()
+        val genre = if (opt.genre == "random") PhoneMaker.randomGenres(3, java.util.Random(salt)).last() else opt.genre
+        val job = PhoneMaker.varyPop(listOf(Period.Job(0, "video_$date", unit, PhoneMaker.songSeed(Period.unitSeed(unit), salt, 0), genre, 120.0,
+            "${unit.title} 영상")), java.util.Random(salt)).first().first
         val song = Period.compose(job)
         val pcm = SoundTest.renderPcm(ctx, genre, song.midi, song.ng)
 

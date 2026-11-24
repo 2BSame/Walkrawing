@@ -72,10 +72,12 @@ class MakeScreen(act: AppActivity) : Screen(act) {
     private var phoneCards: Map<String, List<PhoneMaker.Card>>? = null
     private var phoneRecs: List<com.walkrawing.engine.Period.Record> = emptyList()
     private var phoneBusy: String? = null
+    private var phoneError: String? = null                     // 마지막 실패 이유(토스트는 금방 사라져서 화면에 남긴다)
+    private var phoneEta: String? = null                       // "곡 2/4 · 약 3분 남음"
 
     private fun loadPhone() {
         if (phoneCards != null || phoneBusy != null) return
-        phoneBusy = "폰의 걸음 기록을 분석하는 중…"
+        phoneBusy = "걸음 기록을 펼쳐 보고 있습니다…"
         act.scope.launch {
             phoneRecs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { PhoneMaker.records(act) }
             phoneCards = PhoneMaker.cards(phoneRecs); phoneBusy = null
@@ -88,7 +90,20 @@ class MakeScreen(act: AppActivity) : Screen(act) {
         add(hint(act, (HINT[scope] ?: "") + " 장르는 곡마다 랜덤입니다(pop 최소 2곡, 나머지는 느낌이 겹치지 않게). 곡은 이 폰에서 만들어 보관함에 저장되고, 다 만들면 표지를 고릅니다. 곡 하나에 수십 초 걸립니다."))
         add(segment(act, SCOPES.entries.map { it.key to it.value }, scope) { scope = it; target = null; act.redraw() })
         val list = phoneCards?.get(scope)
-        phoneBusy?.let { add(hint(act, it)) }
+        phoneBusy?.let { b ->
+            add(vbox(act, padDp = 14, gapDp = 4) {
+                background = round(C.PANEL, 12f, act, C.ACCENT2)
+                add(text(act, b, 16f, C.TEXT, bold = true))
+                phoneEta?.let { if (it.isNotBlank()) add(text(act, it, 13f, C.ACCENT2)) }
+            })
+        }
+        if (phoneBusy == null) phoneError?.let { add(text(act, "만들지 못했습니다 · $it", 13f, C.ACCENT)) }
+        if (phoneBusy == null) Step.unfinished(act)?.let {
+            val (code, why) = ErrorCode.of(null, it)
+            add(text(act, "지난번 곡 만들기가 끝나지 못했습니다 · 오류 $code: $why(앱이 꺼짐). 다시 만들어 보고, 또 그러면 이 코드를 알려 주세요.", 13f, C.ACCENT))
+        }
+        if (phoneCards != null && PhoneMaker.readErrors.isNotEmpty())
+            add(text(act, "오류 W-10: 걸음 기록 ${PhoneMaker.readErrors.size}개를 읽지 못해 빼고 보여 줍니다.", 13f, C.ACCENT2))
         if (list != null && list.isEmpty()) add(hint(act, "이 단위로 만들 수 있는 폰의 기록이 없습니다."))
         if (list != null && list.none { it.id == target }) target = list.firstOrNull()?.id
         list?.forEach { c ->
@@ -106,14 +121,17 @@ class MakeScreen(act: AppActivity) : Screen(act) {
     private fun makeOnPhone() {
         val t = target ?: return
         val sc = scope
-        phoneBusy = "만드는 중…"; act.redraw()
+        phoneBusy = "걸음 기록을 펼쳐 보고 있습니다"; phoneEta = null; act.redraw()
+        phoneError = null
+        Step.clear(act)
+        Step.begin(act)
+        Step.listener = { s, sec -> act.runOnUiThread { phoneBusy = Friendly.phrase(s); phoneEta = Friendly.progress(sec); act.redrawIf(this@MakeScreen) } }
         act.scope.launch {
             try {
                 val id = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    PhoneMaker.make(act, phoneRecs, sc, t) { d, n ->
-                        act.runOnUiThread { phoneBusy = "만드는 중… $d/$n"; act.redrawIf(this@MakeScreen) }
-                    }
+                    PhoneMaker.make(act, phoneRecs, sc, t) { _, _ -> }
                 }
+                Step.end()
                 phoneBusy = null
                 act.toast("곡을 만들었습니다. 표지를 고르세요(건너뛰면 보관함에서 나중에).")
                 Library.refresh(act)
@@ -121,8 +139,13 @@ class MakeScreen(act: AppActivity) : Screen(act) {
                 Log.d("PhoneMaker", id)
                 CoverActivity.open(act, id)
             } catch (e: Throwable) {
+                val where = Step.current
+                Step.end()
                 phoneBusy = null
-                act.toast("만들지 못했습니다: ${e.message ?: e.javaClass.simpleName}")
+                val (code, why) = ErrorCode.of(e, where)
+                phoneError = "오류 $code: $why"
+                Log.e("PhoneMaker", "make failed", e)
+                act.toast("만들지 못했습니다 · 오류 $code")
                 act.redrawIf(this@MakeScreen)
             }
         }
@@ -137,13 +160,14 @@ class MakeScreen(act: AppActivity) : Screen(act) {
                 val a = Album.of(Pc.post("/api/albums", body))
                 act.toast("곡을 만들기 시작했습니다(${SCOPES[scope]}). 작업창에서 표지를 고르세요.")
                 Library.refresh(act)
-                act.select("work")
+                act.select("library")
                 CoverActivity.open(act, a.id)
             } catch (e: Exception) { act.toast("시작하지 못했습니다: ${e.message}") }
         }
     }
 
     private fun records(box: android.widget.LinearLayout) = with(box) {
+        add(autoRecordBox(act))
         add(button(act, "걸음 재기(기록 화면 열기)", primary = true) { act.startActivity(Intent(act, MainActivity::class.java)) })
         add(hint(act, "기록 시작을 누르고 걸은 뒤 정지하면 저장됩니다. 화면을 꺼도 계속 기록됩니다."))
         if (PC_FEATURES) add(CheckBox(act).apply {

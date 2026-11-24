@@ -77,8 +77,10 @@ def analyze(path, with_signal=False):
 # ---------------------------------------------------------------- 2-3: 곡 뼈대(진행·구성·마디 계획·코드)
 SKELETON_CASES = [("lofi", "auto", None), ("jazz", "auto", None)] + \
     [("pop", f, None) for f in ("basic", "sabi", "jpop", "rock")] + \
-    [("pop", "basic", m) for m in ("normal", "sabi", "drums", "guitar", "piano")] + [("pop", "auto", None)]
+    [("pop", "basic", m) for m in ("normal", "sabi", "drums", "guitar", "piano", "bass", "synth")] + [("pop", "auto", None)]
 INTRO_SEED = 1234
+# pop 반주 방식(2026-11-24): 같은 곡을 반주 4가지로(cfg['pop_comp']). 마디 계획은 같고 반주만 다르다
+COMP_CASES = [("pop", "basic", None, c) for c in ("stab", "arp", "sustain", "pulse8")]
 PLAN_KEYS = ("k", "b", "nb", "role", "section", "sec_j", "sec_n", "level", "bpm", "mod", "pk", "opening", "only",
              "sabi", "ej", "en")
 
@@ -127,8 +129,10 @@ def skeleton(path, mid_dir=None):
     comp.plan_bars = spy
     try:
         with tempfile.TemporaryDirectory() as td:
-            for genre, form, intro in SKELETON_CASES:
+            for genre, form, intro, pop_comp in [x + (None,) for x in SKELETON_CASES] + COMP_CASES:
                 c = dict(cfg, intro_seed=INTRO_SEED, intro_mode=intro)
+                if pop_comp:
+                    c["pop_comp"] = pop_comp
                 with contextlib.redirect_stdout(io.StringIO()):
                     s = comp.compose(seg_df, steps2, day, prog, style, seed, os.path.join(td, "x.mid"), c, genre=genre, form=form)
                 plan = [{k: (v if not isinstance(v, (tuple, set)) else list(v)) for k, v in pl.items() if k in PLAN_KEYS}
@@ -139,10 +143,11 @@ def skeleton(path, mid_dir=None):
                         "levels": s["levels"], "plan": plan, "bar_chords": s["bar_chords"],
                         "chorus": s["chorus_royal_road"], "marusa": s["marusa"],
                         "intro_random": s["intro_random"], "song_length_sec": s["song_length_sec"],
-                        "pickup_bars": s["pickup_bars"]}
+                        "pickup_bars": s["pickup_bars"], "pop_comp": pop_comp, "comp": s.get("comp"),
+                        "chorus_prog": s.get("chorus_prog"), "pre_prog": s.get("pre_prog")}
                 if mid_dir:
                     os.makedirs(mid_dir, exist_ok=True)
-                    stem = f"{g['label']}__{genre}_{form}_{intro or 'auto'}"
+                    stem = f"{g['label']}__{genre}_{form}_{intro or 'auto'}" + (f"_{pop_comp}" if pop_comp else "")
                     shutil.copy(os.path.join(td, "x.mid"), os.path.join(mid_dir, stem + ".mid"))
                     json.dump({"order": notes_of["order"], "notes": notes_of["v"]},
                               open(os.path.join(mid_dir, stem + ".notes.json"), "w", encoding="utf-8"))

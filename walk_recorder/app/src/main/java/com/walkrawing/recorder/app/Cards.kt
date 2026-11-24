@@ -41,7 +41,7 @@ fun albumCard(act: AppActivity, a: Album, widthDp: Int? = null): View = vbox(act
 
 fun mineCard(act: AppActivity, c: Mine, widthDp: Int? = null): View = vbox(act, gapDp = 4) {
     val cover = CoverView(act)
-    cover.show(act.scope, c.id, c.name, c.coverPath)
+    cover.show(act.scope, c.id, c.name, c.coverPath, if (PC_FEATURES) null else LocalMine.coverFile(act, c.id))
     add(cover)
     add(hbox(act) {
         add(text(act, c.name, 14f, bold = true, lines = 1), 0, -2, 1f)

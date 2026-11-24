@@ -17,15 +17,13 @@ class HomeScreen(act: AppActivity) : Screen(act) {
     override fun build(): View = page(greet()) {
         connectionBanner(act)?.let { add(it) }
         val songs = Library.albums.sumOf { it.doneTracks.size }
-        add(hint(act, "앨범 ${Library.albums.size}개 · 곡 ${songs}개" + if (PC_FEATURES) " · 나만의 보관함 ${Library.mine.sumOf { it.songs.size }}곡" else ""))
-        add(hbox(act, 10) {
-            add(button(act, "＋ 곡 만들기", primary = true) { act.select("make", if (PC_FEATURES) "songs" else "phone") }, 0, -2, 1f)
-            add(button(act, "걸음 재기") { act.startActivity(Intent(act, MainActivity::class.java)) }, 0, -2, 1f)
-        })
+        add(hint(act, "앨범 ${Library.albums.size}개 · 곡 ${songs}개 · 나만의 보관함 ${Library.mine.sumOf { it.songs.size }}곡"))
+        // 걸음 재기 버튼은 설정으로 옮겼다(2026-11-24 사용자 지시)
+        add(button(act, "＋ 곡 만들기", primary = true) { act.select("make", if (PC_FEATURES) "songs" else "phone") })
 
         val jobs = Library.albums.filter { it.making }
         if (jobs.isNotEmpty()) {
-            add(section(act, "만드는 중", "작업창 ›") { act.select("work") })
+            add(section(act, "만드는 중", "만들기 ›") { act.select("make") })
             jobs.forEach { add(jobCard(act, it)) }
         }
 
@@ -33,7 +31,7 @@ class HomeScreen(act: AppActivity) : Screen(act) {
         if (Library.albums.isEmpty()) add(hint(act, if (Library.online || !PC_FEATURES) "아직 만든 앨범이 없습니다. '곡 만들기'로 시작하세요." else "폰에 받은 앨범이 없습니다."))
         else add(row(act, Library.albums.take(8).map { albumCard(act, it, 150) }))
 
-        if (Library.online) {
+        if (Library.online || (!PC_FEATURES && Library.mine.isNotEmpty())) {
             add(section(act, "나만의 보관함", "모두 보기 ›") { act.select("library", "mine") })
             add(row(act, Library.mine.take(8).map { mineCard(act, it, 150) }))
         }

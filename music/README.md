@@ -47,11 +47,31 @@ Sensor Logger로 기록한 걸음 데이터(가속도·위치·만보기)를 읽
 | `--genre lofi\|jazz\|pop\|ambient\|citypop\|bossa\|dnb\|pungak\|all` | 장르(새 장르 5개는 아래 '새 장르') |
 | `--form fixed` | 새 장르: 파트 고정 구성(파트 하나 = 8마디 = 걸음 400개). 빼면 시간 흐름 구성 |
 | `--form auto\|basic\|sabi\|jpop\|rock\|all` | pop 곡 구성 |
-| `--intro auto\|normal\|sabi\|drums\|guitar\|piano` | pop 시작 방식. auto는 처음부터 달린 기록이면 전원이 한 번에, 아니면 드럼·기타·피아노 중 랜덤이다. |
-| `--intro-seed N` | pop 시작(시작 방식과 시작 진행)을 같은 것으로 다시 만든다. 실행할 때 `[시작:pop] ... 시드 N` 줄로 나온다. |
+| `--intro auto\|normal\|sabi\|drums\|guitar\|piano\|bass\|synth` | pop 시작 방식. auto는 처음부터 달린 기록이면 전원이 한 번에, 아니면 드럼·기타·피아노·베이스·신스 패드 중 랜덤이다. |
+| `--intro-seed N` | pop 시작(시작 방식과 시작 진행)을 같은 것으로 다시 만든다. 실행할 때 `[시작:pop] ... 시드 N` 줄로 나온다. 반주 방식·후렴·B메로 진행도 이 시드로 정해진다. |
+| `--comp stab\|arp\|sustain\|pulse8` | pop 반주 방식을 직접 정한다(빼면 곡마다 시드로 고름). 아래 'pop 반주·진행 고르기' |
+| `--chorus 이름\|번호` | pop 후렴 진행: `4536251`·`1564`·`6451`·`4563`·Just the Two of Us(번호 0~4). 빼면 시드로 고름 |
+| `--pre 이름\|번호` | pop B메로 진행: 장조 `6543-2345`·`2345`·`4536-25`·`6415`, 단조 `4-5-b6-b7`·`b6-b7-1`·`4-b6-b7-b3`(번호도 됨). 빼면 시드로 고름 |
 | `--daw` | DAW용 파일(트랙별 MIDI·WAV 스템·섹션 마커·README)을 함께 만든다. |
 | `--audio mp3\|wav\|none` | 소리 파일 형식. none이면 MIDI만 만든다. |
 
+
+## pop 반주·진행 고르기 (2026-11-24)
+
+pop이 늘 "단 단단"처럼 비슷하게 들리던 것을 바꿨다. 원인은 둘이었다. 반주(피아노 16분 당김음 스탭 + 기타 스탭)가 모든 곡에 똑같이 쓰였고, 후렴은 늘 4536251 계열, B메로는 늘 같은 진행이었다. 이제 곡마다 아래에서 하나씩 고른다. `intro_seed`로 고르므로 같은 시드면 같은 곡이 나온다.
+
+| 무엇 | 후보 | 정하는 곳 |
+| --- | --- | --- |
+| 반주 방식 | 스탭(원래) · 분산화음(1박 화음 + 단음이 위아래로) · 길게 깔기(반 마디·한 마디 화음, 기타 1·3박) · 8분 펄스(8분마다 같은 화음, 기타 뒷박) | `composer.COMP_STYLES`, `pick_comp`, `genres.GENRES["pop"]["comp"] = "auto"` |
+| 후렴 | 4536251(왕도 진행, 원래) · 1564 · 6451 · 4563 · 4361(Just the Two of Us) | `harmony.CHORUS_POOL`, `chorus_block` |
+| B메로 | 장조 4가지(6543-2345 원래 · 2345 · 4536-25 · 6415), 단조 3가지(4-5-b6-b7 원래 · b6-b7-1 · 4-b6-b7-b3) | `harmony.PRE_POOL`, `PRE_POOL_MINOR`, `pick_pop_harmony` |
+
+- 시작 악기도 늘렸다(2026-11-24). 드럼·기타·피아노에 더해 **베이스 먼저**(베이스 4마디 → 드럼·기타 4마디 → 전원)와 **신스 패드 먼저**(패드 4마디 → 드럼·베이스·기타 아르페지오 4마디 → 전원). `forms.INTRO_STAGES`·`SOLO_STARTS`
+- 록 구성(`--form rock`)은 원래대로 록 진행을 쓴다.
+- **앨범**(주간·월간 작품, 곡 만들기 앱)은 `period_music/periodmusic/works.assign_pop`이 pop 곡마다 반주·후렴·B메로·시작 악기(`cfg["pop_intro"]`)를 돌아가며 나눠 준다. 처음부터 달린 기록의 サビ 시작은 그대로 둔다. 그래서 바로 옆 곡끼리 겹치지 않는다. 주간·월간은 곡들이 같은 주 시드를 써서, 이것이 없으면 모두 같은 반주가 된다.
+- 반주를 직접 정하려면 `cfg["pop_comp"]`, 후렴·B메로는 `cfg["pop_chorus"]`·`cfg["pop_pre"]`(이름 또는 번호)를 쓴다.
+- 곡 정보(`summary.json`의 `song`)에 `comp`·`comp_name`·`chorus_prog`·`pre_prog`가 남는다. 진행은 `harmony_lines`의 `[진행]` 줄에도 나온다.
+- 폰 엔진(`walk_recorder`의 `Composer.kt`·`Harmony.kt`)에도 같은 규칙을 옮겼다. 정답 파일(`tools/make_engine_golden.py`)에 반주 4가지 경우가 있다.
 
 ## 새 장르 (2026-11-22, `walkmusic/newgenres/`)
 

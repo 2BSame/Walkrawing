@@ -80,9 +80,20 @@ class CoverActivity : AppCompatActivity() {
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
         web.settings.allowFileAccess = false
-        val ok = Button(this).apply { text = "이 표지로 확정"; isEnabled = false }
+        // 확정 버튼(2026-11-24 사용자 지시): 편집기를 맨 아래까지 내려도 눈에 띄게 진한 색 + 둥근 직사각형 + 그림자
+        val ok = Button(this).apply {
+            isAllCaps = false; textSize = 16f; setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(dp(28), dp(12), dp(28), dp(12)); elevation = dp(8).toFloat(); stateListAnimator = null
+        }
+        fun okStyle(ready: Boolean) {
+            ok.isEnabled = ready
+            ok.text = if (ready) "이 표지로 확정" else "표지 준비 중…"
+            ok.setTextColor(if (ready) android.graphics.Color.WHITE else C.MUTED)
+            ok.background = round(if (ready) C.ACCENT else C.PANEL2, 22f, this@CoverActivity, if (ready) android.graphics.Color.WHITE else C.LINE)
+        }
+        okStyle(false)
         web.addJavascriptInterface(object {
-            @JavascriptInterface fun coverReady() = runOnUiThread { ok.isEnabled = true }
+            @JavascriptInterface fun coverReady() = runOnUiThread { okStyle(true) }
             @JavascriptInterface fun coverFailed(msg: String) = runOnUiThread { Toast.makeText(this@CoverActivity, "표지 편집기를 열지 못했습니다: $msg", Toast.LENGTH_LONG).show() }
             @JavascriptInterface fun saveCover(albumId: String, dataUrl: String, title: String) {
                 val bytes = Base64.decode(dataUrl.substringAfter("base64,"), Base64.DEFAULT)
@@ -127,8 +138,8 @@ class CoverActivity : AppCompatActivity() {
         }
         val root = FrameLayout(this)
         root.addView(web, FrameLayout.LayoutParams(-1, -1))
-        root.addView(ok, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, 32, 32) })
-        ok.setOnClickListener { ok.isEnabled = false; web.evaluateJavascript("window.__wlConfirm && window.__wlConfirm()", null) }
+        root.addView(ok, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(18), dp(22)) })
+        ok.setOnClickListener { okStyle(false); ok.text = "저장 중…"; web.evaluateJavascript("window.__wlConfirm && window.__wlConfirm()", null) }
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             v.setPadding(b.left, b.top, b.right, b.bottom); insets

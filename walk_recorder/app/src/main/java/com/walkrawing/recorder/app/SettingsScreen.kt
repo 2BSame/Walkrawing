@@ -30,6 +30,12 @@ class SettingsScreen(act: AppActivity) : Screen(act) {
     }
 
     override fun build(): View = page("설정") {
+        add(autoRecordBox(act))
+        // 걸음 재기(손으로 시작하는 기록): 홈에서 옮겨 왔다(2026-11-24 사용자 지시)
+        add(group("걸음 재기") {
+            add(hint(act, "지금부터 걸음을 직접 기록합니다. 기록 화면에서 시작·정지를 누르세요. 자동 걸음 기록이 켜져 있어도 쓸 수 있습니다."))
+            add(button(act, "걸음 재기(기록 화면 열기)", primary = true) { act.startActivity(android.content.Intent(act, com.walkrawing.recorder.MainActivity::class.java)) })
+        })
         // ---------------------------------------------------------------- PC 연결(PC_FEATURES일 때만)
         if (PC_FEATURES) add(group("PC 연결") {
             add(hint(act, "곡은 PC가 만듭니다. PC에서 Walkrawing을 'launch.py --lan'으로 켜고, 폰과 PC가 같은 와이파이에 있어야 합니다. " +
@@ -87,13 +93,7 @@ class SettingsScreen(act: AppActivity) : Screen(act) {
             val st = s.optJSONObject("storage")
             if (PC_FEATURES && st != null) add(hint(act, "PC 보관함: 앨범 ${st.optInt("albums")}개(곡 ${st.optInt("tracks")}개) · 나만의 보관함 ${st.optInt("mine")}개(곡 ${st.optInt("mine_songs")}개) · ${"%.0f".format(st.optLong("bytes") / 1e6)}MB"))
         })
-        // ---------------------------------------------------------------- 소리 엔진 시험(2-5 진행 중)
-        add(group("폰에서 곡 만들기 시험") {
-            add(hint(act, "이 폰의 마지막 걸음 기록(없으면 예시 기록)으로 곡을 만들어 들어 봅니다(작곡 → FluidSynth → MP3). " +
-                "장르별 믹스 처리(로파이 질감·신스·도시 소음·국악 녹음 등)까지 거칩니다. 누를 때마다 장르가 바뀝니다."))
-            add(button(act, if (testing) "만드는 중…" else "만들어 듣기: ${SoundTest.nextGenre(act)}", primary = true) { soundTest() }.apply { isEnabled = !testing })
-            testResult?.let { add(hint(act, it)) }
-        })
+        // 곡 만들기 시험(소리 시험)은 뺐다: 시험 곡이 나올 때 끌 수 없는 경우가 있어서(2026-11-24 사용자 지시)
         add(group("앱") {
             add(hint(act, "Walkrawing ${BuildConfig.VERSION_NAME} · 걸음 기록 + 곡·표지·영상 만들기(모두 이 폰에서)"))
         })

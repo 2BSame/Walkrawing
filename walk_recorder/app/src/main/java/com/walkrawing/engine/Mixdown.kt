@@ -48,14 +48,16 @@ object Mixdown {
         val fsInsts = full.insts.filter { it.name !in PopSynth.NAMES && it.name != "bass" }
         val bassInsts = full.insts.filter { it.name == "bass" }
         val tempo = tempoMap(midiBytes)
-        var a = fluid.render(MidiWriter.bytesWithMap(fsInsts, tempo), reverb)
+        // 처음부터 신스 단계가 쓸 길이(MIDI 끝 + 4초)로 늘려 두어, PopSynth.mix가 사본 없이 이 배열에 바로 섞게 한다(폰 메모리)
+        val want = ((full.endTime + 4.0) * SR).toInt()
+        var a = fluid.render(MidiWriter.bytesWithMap(fsInsts, tempo), reverb).let { if (it.size >= want) it else it.resized(want) }
         if (bassInsts.isNotEmpty()) {
             val bs = fluid.render(MidiWriter.bytesWithMap(bassInsts, tempo), reverb)
             val kicks = full.insts.filter { it.drum }.flatMap { i -> i.notes.filter { it.pitch == 35 || it.pitch == 36 }.map { it.start } }
             val env = PopSynth.duckEnv(kicks, bs.size, POP_DUCK, POP_DUCK_RELEASE)
             for (i in 0 until bs.size) { bs.l[i] *= env[i]; bs.r[i] *= env[i] }
-            val n = max(a.size, bs.size)
-            a = a.resized(n); a.add(bs)
+            if (bs.size > a.size) a = a.resized(bs.size)
+            a.add(bs)
         }
         val mixed = PopSynth.mix(full, a)
         mixed.scale(1 / max(mixed.peak(), 1e-9))

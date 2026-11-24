@@ -29,7 +29,13 @@ object Period {
                val date: String? = null, val recordings: List<String> = emptyList(), val starts: List<String> = emptyList(),
                val walked: Boolean)
 
-    class Job(val no: Int, val name: String, val unit: PeriodUnit, val seed: Long, val genre: String, val sec: Double, val what: String)
+    /**
+     * 곡 하나의 작업. form·intro는 pop 곡 구성(basic·sabi·jpop·rock)과 시작 방식(normal·sabi·drums·guitar·piano).
+     * "auto"/null이면 걸음 데이터로 고른다(앨범 안 pop 곡이 모두 같은 버전이 되므로, 폰 앨범은 곡마다 다르게 정한다).
+     */
+    class Job(val no: Int, val name: String, val unit: PeriodUnit, val seed: Long, val genre: String, val sec: Double, val what: String,
+              val form: String = "auto", val intro: String? = null, val introSeed: Long? = null,
+              val comp: String? = null, val chorus: Int? = null, val pre: Int? = null)
 
     private fun clip01(x: Double) = x.coerceIn(0.0, 1.0)
     private fun r3(x: Double) = Signal.pyRound(x, 3)
@@ -141,6 +147,26 @@ object Period {
     // ------------------------------------------------------------------ 기간 묶기
     private fun byDate(recs: List<Record>) = recs.groupBy { LocalDate.parse(it.date) }
 
+    /**
+     * 걸음 기록 분석 결과 → 기간 묶기의 기록 하나(앱의 폰 기록·예시 기록이 같이 쓴다).
+     * 시작 시각은 분석의 시각(Sensor Logger 시간 열) → 없으면 fallbackStart("yyyy-MM-dd HH:mm:ss"). 둘 다 없으면 null.
+     * 구간별 걸음 세기는 80개까지 고르게 추린다. GPS 경로는 걸음 3D 영상용(시간 ms).
+     */
+    fun recordOf(a: WalkAnalysis, source: String, fallbackStart: String?): Record? {
+        val start = a.start ?: fallbackStart ?: return null
+        val day = a.day
+        val segs = a.segments
+        val amps = segs.indices.map { k ->
+            val v = ArrayList<Double>()
+            for (i in 0 until a.steps.size) if (a.steps.seg[i] == k) v += kotlin.math.abs(a.steps.amp[i])
+            val pick = if (v.size > 80) List(80) { v[Math.rint(it * (v.size - 1) / 79.0).toInt()] } else v
+            pick.map { Signal.pyRound(it, 4) }
+        }
+        val g = a.gps
+        val path = if (g == null) emptyList() else List(g.size) { Walk3D.PathPoint(g.lat[it], g.lon[it], g.t[it] * 1000.0) }
+        return Record(a.label, start, a.startHour, day, if (day == null) emptyList() else segs, if (day == null) emptyList() else amps, source, path)
+    }
+
     fun isoWeekId(d: LocalDate) = "%d-W%02d".format(d.get(IsoFields.WEEK_BASED_YEAR), d.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR))
 
     fun weekDates(weekId: String): List<LocalDate> {
@@ -223,7 +249,8 @@ object Period {
         }
         val (prog, _) = Theory.chooseProgression(day.mood, seed)
         val song = Composer.compose(seg, steps, day, prog, Structure.pickStyle(day.variability), seed, job.genre,
-            introSeed = seed % 1_000_000, targetSongSec = job.sec)
+            form = job.form, introSeed = job.introSeed ?: (seed % 1_000_000), introMode = job.intro, targetSongSec = job.sec,
+            comp = job.comp, chorus = job.chorus, pre = job.pre)
         val sk = song.skeleton
         return Composed(MidiWriter.bytes(song), null, song.bpm, song.bpmPeak, NewGenres.keyName(sk.tonic, sk.mode),
             sk.formKey ?: "", prog.name, song.lengthSec, song.insts.sumOf { it.notes.size })
