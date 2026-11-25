@@ -69,6 +69,12 @@
             android:exported="false"
             android:theme="@style/Theme.Walkrawing" />
 
+        <!-- 보관함 > 3D 작품: 손가락으로 돌려 보기 -->
+        <activity
+            android:name=".app.Sculpture3DActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Walkrawing" />
+
         <service
             android:name=".app.PlaybackService"
             android:exported="false"

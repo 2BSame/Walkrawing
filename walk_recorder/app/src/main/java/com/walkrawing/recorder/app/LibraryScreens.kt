@@ -6,15 +6,16 @@ import android.widget.LinearLayout
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-/** 보관함: [앨범] 만든 앨범 / [나만의 보관함] 내가 만든 모음집 */
+/** 보관함: [앨범] 만든 앨범 / [나만의 보관함] 내가 만든 모음집 / [3D 작품] 돌려 보는 걸음 3D 작품(Works3D) */
 class LibraryScreen(act: AppActivity) : Screen(act) {
     override fun signature() = sigAlbums() + sigMine()
 
     override fun build(): View = page("보관함") {
         val tab = sub ?: "albums"
-        add(segment(act, listOf("albums" to "앨범", "mine" to "나만의 보관함"), tab) { sub = it; act.redraw() })
+        add(segment(act, listOf("albums" to "앨범", "mine" to "나만의 보관함", "works" to "3D 작품"), tab) { sub = it; act.redraw() })
         connectionBanner(act)?.let { add(it) }
-        if (tab == "mine") {
+        if (tab == "works") Works3D.into(act, this)                 // 3D 작품만 돌려 보기(2026-11-25)
+        else if (tab == "mine") {
             add(hint(act, "앨범의 곡을 골라 담아 두는 나만의 모음집입니다. 곡 파일을 따로 복사해 두므로 원래 앨범을 지워도 남습니다."))
             val newCard = vbox(act, gapDp = 4) {
                 add(text(act, "＋", 40f, C.MUTED).apply {
