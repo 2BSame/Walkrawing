@@ -14,7 +14,8 @@ class HomeScreen(act: AppActivity) : Screen(act) {
         return when { h < 6 -> "늦은 밤이에요"; h < 12 -> "좋은 아침이에요"; h < 18 -> "오늘은 얼마나 걸었나요?"; else -> "오늘 걸음으로 곡을 만들어 볼까요?" }
     }
 
-    override fun build(): View = page(greet()) {
+    // 설정은 오른쪽 위 톱니바퀴 → 오른쪽에서 나오는 서랍(2026-11-25 사용자 지시)
+    override fun build(): View = page(greet(), IconView(act, "gear").apply { contentDescription = "설정"; setOnClickListener { act.openSettings() } }) {
         connectionBanner(act)?.let { add(it) }
         val songs = Library.albums.sumOf { it.doneTracks.size }
         add(hint(act, "앨범 ${Library.albums.size}개 · 곡 ${songs}개 · 나만의 보관함 ${Library.mine.sumOf { it.songs.size }}곡"))
@@ -59,6 +60,6 @@ fun connectionBanner(act: AppActivity): View? {
     return text(act, msg, 13f, C.ACCENT2).apply {
         background = round(C.PANEL, 10f, act, C.ACCENT2)
         setPadding(act.dp(12), act.dp(10), act.dp(12), act.dp(10))
-        setOnClickListener { act.select("settings") }
+        setOnClickListener { act.openSettings() }
     }
 }

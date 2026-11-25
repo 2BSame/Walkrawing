@@ -18,11 +18,13 @@ class MakeScreen(act: AppActivity) : Screen(act) {
     private var sources: Map<String, List<Source>>? = null
     private var sourceError: String? = null
     private var pcRecs: List<PcRecording>? = null
+    // 설명은 짧게(2026-11-25 사용자 지시)
     private val HINT = mapOf(
-        "day" to "그날 걸은 기록을 시간 순으로 이어 한 곡으로 만듭니다. 기록이 여럿이면 기록마다 한 곡씩 더 만듭니다.",
-        "week" to "월~일이 곡의 흐름인 주간 테마곡과, 걸은 요일마다 한 곡씩 만듭니다.",
-        "month" to "1주차부터가 곡의 흐름인 월간 테마곡과, 주차마다 한 곡씩 만듭니다.",
+        "day" to "하루 걸음으로 앨범을 만듭니다.",
+        "week" to "한 주 걸음으로 앨범을 만듭니다.",
+        "month" to "한 달 걸음으로 앨범을 만듭니다.",
     )
+    private val video = VideoPart(act, this)                    // 영상(2026-11-25: 영상 탭에서 옮겨 옴)
 
     override fun onShown() {
         if (!PC_FEATURES) return
@@ -37,11 +39,11 @@ class MakeScreen(act: AppActivity) : Screen(act) {
 
     override fun build(): View = page("만들기") {
         val tab = (sub ?: if (PC_FEATURES) "songs" else "phone").let { if (!PC_FEATURES && it == "songs") "phone" else it }
-        val tabs = if (PC_FEATURES) listOf("songs" to "곡 만들기", "phone" to "폰에서 만들기", "records" to "걸음 기록")
-                   else listOf("phone" to "곡 만들기", "records" to "걸음 기록")
+        val tabs = if (PC_FEATURES) listOf("songs" to "곡 만들기", "phone" to "폰에서 만들기", "video" to "영상", "records" to "걸음 기록")
+                   else listOf("phone" to "곡 만들기", "video" to "영상", "records" to "걸음 기록")
         add(segment(act, tabs, tab) { sub = it; act.redraw() })
         connectionBanner(act)?.let { add(it) }
-        when (tab) { "records" -> records(this); "phone" -> phone(this); else -> songs(this) }
+        when (tab) { "records" -> records(this); "phone" -> phone(this); "video" -> video.into(this); else -> songs(this) }
     }
 
     private fun songs(box: android.widget.LinearLayout) = with(box) {
@@ -87,7 +89,7 @@ class MakeScreen(act: AppActivity) : Screen(act) {
 
     private fun phone(box: android.widget.LinearLayout) = with(box) {
         loadPhone()
-        add(hint(act, (HINT[scope] ?: "") + " 장르는 곡마다 랜덤입니다(pop 최소 2곡, 나머지는 느낌이 겹치지 않게). 곡은 이 폰에서 만들어 보관함에 저장되고, 다 만들면 표지를 고릅니다. 곡 하나에 수십 초 걸립니다."))
+        add(hint(act, (HINT[scope] ?: "") + " 곡마다 장르가 달라집니다."))
         add(segment(act, SCOPES.entries.map { it.key to it.value }, scope) { scope = it; target = null; act.redraw() })
         val list = phoneCards?.get(scope)
         phoneBusy?.let { b ->
@@ -118,7 +120,27 @@ class MakeScreen(act: AppActivity) : Screen(act) {
             .apply { isEnabled = target != null && phoneBusy == null; alpha = if (isEnabled) 1f else .45f })
     }
 
+    /**
+     * 같은 하루·주·달로 이미 만든 폰 앨범이 있으면 먼저 묻는다(2026-11-24 사용자 지시: 다시 만들면 중복으로 쌓여 공간을 차지함).
+     * 덮어쓰기 = 새 앨범을 다 만든 뒤 예전 앨범(들)을 지운다(만들다 실패하면 예전 것은 그대로). 새로 만들기 = 둘 다 남긴다.
+     */
     private fun makeOnPhone() {
+        val t = target ?: return
+        val same = Offline.albums(act).filter { it.id.startsWith("phone_") && it.scope == scope && it.raw.optString("target") == t }
+        if (same.isEmpty()) { makeOnPhone(emptyList()); return }
+        val mb = same.sumOf { a -> Offline.dir(act, a.id).walkTopDown().filter { it.isFile }.sumOf { it.length() } } / 1e6
+        androidx.appcompat.app.AlertDialog.Builder(act)
+            .setTitle("이미 만든 앨범이 있습니다")
+            .setMessage("'${same.first().title}' 앨범이 ${same.size}개 있습니다(${"%.0f".format(mb)}MB).\n" +
+                "덮어쓰기: 새로 다 만든 뒤 예전 앨범을 지웁니다(나만의 보관함에 담은 곡은 남습니다).\n" +
+                "새로 만들기: 예전 앨범도 그대로 둡니다.")
+            .setNegativeButton("취소", null)
+            .setNeutralButton("새로 만들기") { _, _ -> makeOnPhone(emptyList()) }
+            .setPositiveButton("덮어쓰기") { _, _ -> makeOnPhone(same) }
+            .show()
+    }
+
+    private fun makeOnPhone(replace: List<Album>) {
         val t = target ?: return
         val sc = scope
         phoneBusy = "걸음 기록을 펼쳐 보고 있습니다"; phoneEta = null; act.redraw()
@@ -133,7 +155,12 @@ class MakeScreen(act: AppActivity) : Screen(act) {
                 }
                 Step.end()
                 phoneBusy = null
-                act.toast("곡을 만들었습니다. 표지를 고르세요(건너뛰면 보관함에서 나중에).")
+                for (old in replace) {                                 // 덮어쓰기: 새 앨범이 다 만들어진 뒤에 예전 것을 지운다
+                    Player.drop(act) { it.ownerAlbum == old.id }
+                    Offline.remove(act, old.id)
+                }
+                act.toast(if (replace.isEmpty()) "곡을 만들었습니다. 표지를 고르세요(건너뛰면 보관함에서 나중에)."
+                          else "예전 앨범을 새 앨범으로 바꿨습니다. 표지를 고르세요.")
                 Library.refresh(act)
                 act.redrawIf(this@MakeScreen)
                 Log.d("PhoneMaker", id)
@@ -169,7 +196,7 @@ class MakeScreen(act: AppActivity) : Screen(act) {
     private fun records(box: android.widget.LinearLayout) = with(box) {
         add(autoRecordBox(act))
         add(button(act, "걸음 재기(기록 화면 열기)", primary = true) { act.startActivity(Intent(act, MainActivity::class.java)) })
-        add(hint(act, "기록 시작을 누르고 걸은 뒤 정지하면 저장됩니다. 화면을 꺼도 계속 기록됩니다."))
+        add(hint(act, "시작을 누르고 걸은 뒤 정지하면 저장됩니다."))
         if (PC_FEATURES) add(CheckBox(act).apply {
             text = "기록이 끝나면 PC로 자동으로 올리기"; setTextColor(C.TEXT); isChecked = Uploads.auto
             setOnCheckedChangeListener { _, v -> Uploads.auto = v }
@@ -202,7 +229,7 @@ class MakeScreen(act: AppActivity) : Screen(act) {
             val ex = Examples.names(act)
             if (ex.isNotEmpty()) {
                 add(section(act, "예시 걸음 기록"))
-                add(hint(act, "앱에 들어 있는 예시 기록입니다. 곡 만들기·영상에서 폰의 기록과 똑같이 쓸 수 있습니다."))
+                add(hint(act, "앱에 들어 있는 예시 기록입니다."))
                 ex.forEach { add(text(act, it.removeSuffix(".zip"), 14f, C.MUTED)) }
             }
             return@with

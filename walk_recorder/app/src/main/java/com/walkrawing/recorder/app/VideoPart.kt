@@ -11,10 +11,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 영상(2-8, 새 탭): 하루 걸음을 3D 튜브로 그려 카메라가 따라가는 영상 + 그날의 곡. PC 없이 폰 안에서 만든다.
+ * 영상: 하루 걸음을 3D 튜브로 그려 카메라가 따라가는 영상 + 그날의 곡. PC 없이 폰 안에서 만든다.
  * 걸음 기록의 GPS 경로가 필요하다(위치를 켜고 걸은 기록).
+ * 2026-11-25 사용자 지시: 영상 탭을 없애고 만들기 탭 안의 '영상'으로 옮겼다. owner = 이 부분을 품은 화면(만들기).
  */
-class VideoScreen(act: AppActivity) : Screen(act) {
+class VideoPart(private val act: AppActivity, private val owner: Screen) {
     private var days: List<PhoneMaker.Card>? = null
     private var recs: List<Period.Record> = emptyList()
     private var target: String? = null
@@ -25,20 +26,21 @@ class VideoScreen(act: AppActivity) : Screen(act) {
     private var ratio = 0.0
     private val genres = listOf("random" to "랜덤") + SoundTest.GENRES.map { it to genreName(it) }
 
-    override fun onShown() {
+    fun load() {
         if (days != null || busy != null) return
-        busy = "폰의 걸음 기록을 분석하는 중…"; act.redrawIf(this)
+        busy = "걸음 기록을 펼쳐 보고 있습니다…"
         act.scope.launch {
             recs = withContext(Dispatchers.Default) { PhoneMaker.records(act) }
             val withGps = recs.filter { it.path.size >= 2 }.map { it.date }.toSet()
             days = (PhoneMaker.cards(recs)["day"] ?: emptyList()).filter { it.id in withGps }
             busy = null
-            act.redrawIf(this@VideoScreen)
+            act.redrawIf(owner)
         }
     }
 
-    override fun build(): View = page("영상") {
-        add(hint(act, "하루 걸음을 3D 튜브로 그리고, 카메라가 걸은 순서대로 따라가는 영상을 만듭니다. 소리는 그날 걸음으로 만든 곡이며 영상 길이는 곡 길이입니다. 높이는 경과 시간이라 멈춘 곳은 기둥이 됩니다."))
+    fun into(box: LinearLayout) = with(box) {
+        load()
+        add(hint(act, "하루 걸은 길을 3D로 따라가는 영상에 그날의 곡을 입힙니다."))
         val list = days
         busy?.let { add(hint(act, it)); if (ratio > 0) add(progress(act, (ratio * 100).toInt(), 100, false)) }
         if (list != null && list.isEmpty()) add(hint(act, "위치(GPS)가 있는 걸음 기록이 없습니다. 위치 권한을 켜고 걸어서 기록하세요."))
@@ -67,7 +69,7 @@ class VideoScreen(act: AppActivity) : Screen(act) {
         })
         add(button(act, if (busy != null) "만드는 중…" else "영상 만들기", primary = true) { make() }
             .apply { isEnabled = target != null && busy == null; alpha = if (isEnabled) 1f else .45f })
-        add(hint(act, "곡 만들기 + 영상 인코딩으로 몇 분 걸릴 수 있습니다. 만드는 동안 앱을 켜 두세요."))
+        add(hint(act, "몇 분 걸립니다. 그동안 앱을 켜 두세요."))
 
         add(section(act, "만든 영상"))
         val videos = VideoMaker.list(act)
@@ -95,8 +97,11 @@ class VideoScreen(act: AppActivity) : Screen(act) {
         act.scope.launch {
             try {
                 val v = withContext(Dispatchers.Default) {
+                    // 진행 알림은 그림 한 장마다 와서, 문구나 1%가 바뀔 때만 다시 그린다(자주 그리면 화면이 튐)
+                    var last = ""
                     VideoMaker.make(act, recs, date, opt) { msg, r ->
-                        act.runOnUiThread { busy = msg; ratio = r; act.redrawIf(this@VideoScreen) }
+                        val k = "$msg${(r * 100).toInt()}"
+                        if (k != last) { last = k; act.runOnUiThread { busy = msg; ratio = r; act.redrawIf(owner) } }
                     }
                 }
                 busy = null; ratio = 0.0
@@ -105,7 +110,7 @@ class VideoScreen(act: AppActivity) : Screen(act) {
                 busy = null; ratio = 0.0
                 act.toast("만들지 못했습니다: ${e.message ?: e.javaClass.simpleName}")
             }
-            act.redrawIf(this@VideoScreen)
+            act.redrawIf(owner)
         }
     }
 }

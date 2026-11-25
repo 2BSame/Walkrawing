@@ -39,6 +39,15 @@ class IconView(ctx: Context, kind: String, private val color: Int = C.TEXT, priv
                 c.drawRoundRect(cx - gap - bw, cy - u, cx - gap, cy + u, bw / 4, bw / 4, paint)
                 c.drawRoundRect(cx + gap, cy - u, cx + gap + bw, cy + u, bw / 4, bw / 4, paint)
             }
+            "gear" -> {                                           // 톱니바퀴: 둥근 테 + 톱니 8개
+                val ring = Paint(paint).apply { style = Paint.Style.STROKE; strokeWidth = u * 0.34f }
+                c.drawCircle(cx, cy, u * 0.62f, ring)
+                for (k in 0 until 8) {
+                    c.save(); c.rotate(45f * k, cx, cy)
+                    c.drawRoundRect(cx - u * 0.17f, cy - u * 1.08f, cx + u * 0.17f, cy - u * 0.7f, u * 0.05f, u * 0.05f, paint)
+                    c.restore()
+                }
+            }
             "prev", "next" -> {
                 val dir = if (kind == "next") 1f else -1f
                 c.drawPath(Path().apply { moveTo(cx - dir * u, cy - u); lineTo(cx + dir * u * 0.6f, cy); lineTo(cx - dir * u, cy + u); close() }, paint)

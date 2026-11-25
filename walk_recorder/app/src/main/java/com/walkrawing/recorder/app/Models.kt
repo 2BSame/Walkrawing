@@ -15,13 +15,48 @@ val SCOPES = mapOf("day" to "하루", "week" to "주간", "month" to "월간")
 private fun JSONObject.str(k: String): String = if (isNull(k)) "" else optString(k, "")
 private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).map { getJSONObject(it) }
 
+/**
+ * 곡 설명 한 줄(2026-11-25 사용자 지시: 조(단조·장조)는 빼고, 곡이 어떻게 흘러가는지 짧게).
+ * 예: "피아노로 열고 기타 솔로 뒤 조를 올려 달리는 팝 · 131→136 BPM"
+ * pop의 form은 폰에서 만든 곡이면 "록·애니송 · 피아노 먼저 · 스탭", PC에서 만든 곡이면 "rock" 같은 구성 이름이다.
+ */
+fun musicLine(genre: String, form: String, bpm: Int, peak: Int): String {
+    val rising = peak - bpm >= 4
+    val flow = when (genre) {
+        "pop" -> {
+            val intro = when {
+                "드럼" in form -> "드럼으로 열고 "; "기타 먼저" in form -> "기타로 열고 "; "피아노" in form -> "피아노로 열고 "
+                "베이스" in form -> "베이스로 열고 "; "신스" in form -> "신스 패드로 열고 "; "다 같이" in form -> "다 같이 시작해 "
+                else -> ""
+            }
+            val body = when {
+                "록" in form || "rock" in form -> "기타 솔로 뒤 조를 올려 달리는"
+                "J-pop" in form || "jpop" in form -> "C메로를 지나 마지막 후렴에서 조를 올리는"
+                "후렴 시작" in form || "sabi" in form -> "후렴으로 터뜨리고 다시 쌓아 가는"
+                else -> "A·B·후렴을 차근차근 쌓아 가는"
+            }
+            "$intro$body 팝"
+        }
+        "lofi" -> "느긋한 비트 위로 건반이 흐르는 로파이"
+        "jazz" -> if (rising) "스윙으로 출발해 점점 달아오르는 재즈" else "스윙 리듬으로 여유롭게 흐르는 재즈"
+        "ambient" -> "소리가 천천히 번져 가는 앰비언트"
+        "citypop" -> "밤 드라이브 같은 그루브가 이어지는 시티팝"
+        "bossa" -> "산책하듯 살랑이는 리듬의 보사노바"
+        "dnb" -> "빠르게 쪼개지는 비트가 몰아치는 드럼앤베이스"
+        "pungak" -> if (rising) "장단이 점점 빨라지며 흥이 오르는 풍악" else "장단 위에 국악기가 어우러지는 풍악"
+        else -> genreName(genre)
+    }
+    val tempo = if (bpm <= 0) "" else if (rising) " · $bpm→$peak BPM" else " · $bpm BPM"
+    return flow + tempo
+}
+
 data class Track(
     val order: Int, val title: String, val what: String, val status: String, val file: String,
     val genre: String, val form: String, val key: String, val bpm: Int, val bpmPeak: Int,
     val seconds: Double, val progression: String, val error: String,
 ) {
     val done get() = status == "done" && file.isNotBlank()
-    val line get() = "${genreName(genre)} $form · $key · $bpm→$bpmPeak BPM" + (if (progression.isNotBlank()) " · $progression" else "")
+    val line get() = musicLine(genre, form, bpm, bpmPeak)
 
     companion object {
         fun of(j: JSONObject) = Track(
@@ -73,7 +108,7 @@ data class MineSong(
     val key: String, val bpm: Int, val bpmPeak: Int, val seconds: Double, val progression: String,
     val albumId: String, val albumTitle: String,
 ) {
-    val line get() = "${genreName(genre)} $form · $key · $bpm→$bpmPeak BPM"
+    val line get() = musicLine(genre, form, bpm, bpmPeak)
 
     companion object {
         fun of(j: JSONObject): MineSong {

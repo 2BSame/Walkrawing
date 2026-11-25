@@ -60,7 +60,7 @@ class AlbumScreen(act: AppActivity, private val id: String) : Screen(act) {
         val a = album ?: return page("앨범") { add(hint(act, "앨범을 읽는 중…")) }
         playingKey = Player.current?.key
         return vbox(act, padDp = 18, gapDp = 12) {
-            add(text(act, "‹ 보관함", 14f, C.MUTED).apply { setOnClickListener { act.pop() } })
+            add(backLink(act, "보관함"))
             val cover = CoverView(act)
             cover.show(act.scope, a.id, a.title, a.coverPath, Offline.file(act, a.id, a.cover))
             cover.setOnClickListener { showDetail = !showDetail; act.redraw() }
@@ -143,7 +143,7 @@ class MineScreen(act: AppActivity, private val id: String) : Screen(act) {
         val c = Library.mine.firstOrNull { it.id == id } ?: return page("모음집") { add(hint(act, "모음집이 없습니다.")) }
         playingKey = Player.current?.key
         return vbox(act, padDp = 18, gapDp = 12) {
-            add(text(act, "‹ 나만의 보관함", 14f, C.MUTED).apply { setOnClickListener { act.pop() } })
+            add(backLink(act, "나만의 보관함"))
             val cover = CoverView(act)
             cover.show(act.scope, c.id, c.name, c.coverPath, if (PC_FEATURES) null else LocalMine.coverFile(act, c.id))
             add(hbox(act) { add(cover, act.dp(200), act.dp(200)); gravity = Gravity.CENTER })
@@ -195,6 +195,20 @@ class WorkScreen(act: AppActivity) : Screen(act) {
         add(hint(act, if (PC_FEATURES) "표지 고르기는 걸음 기록으로 그린 그림을 고르는 표지 편집기를 앱 안에서 엽니다(PC 앨범은 PC 서버 화면, 폰에서 만든 앨범은 앱에 든 편집기)."
             else "표지 고르기는 걸음 기록으로 그린 그림을 고르는 표지 편집기를 앱 안에서 엽니다."))
     }
+}
+
+/**
+ * 왼쪽 위 나가기 버튼(‹ 보관함). 2026-11-25 사용자 지시: 누르기 쉽게 크게.
+ * 글자를 키우고, 누르는 곳을 위아래·오른쪽으로 넓혔다(최소 높이 52dp).
+ */
+fun backLink(act: AppActivity, label: String): View = hbox(act, 6) {
+    add(text(act, "‹", 34f, C.TEXT).apply { includeFontPadding = false }, -2)
+    add(text(act, label, 18f, C.TEXT, bold = true), -2)
+    minimumHeight = act.dp(52)
+    setPadding(act.dp(2), act.dp(6), act.dp(24), act.dp(6))
+    background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(C.LINE), null,
+        round(C.TEXT, 12f, act))
+    setOnClickListener { act.pop() }
 }
 
 fun LinearLayout.space(act: AppActivity, dp: Int) = add(View(act), -1, act.dp(dp))

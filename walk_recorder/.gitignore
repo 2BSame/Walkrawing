@@ -11,3 +11,6 @@ app/src/main/cpp/third_party/
 app/src/main/assets/sound/
 .cxx/
 app/.cxx/
+
+# 앱 서명 키(따로 백업해 둘 것, git에는 올리지 않는다)
+keystore/

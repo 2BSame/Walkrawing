@@ -1,5 +1,12 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
+}
+
+// 고정 서명 키 설정(아래 android.signingConfigs). 파일이 없으면 비어 있다
+val keyProps = Properties().apply {
+    rootProject.file("keystore/keystore.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) }
 }
 
 android {
@@ -35,9 +42,22 @@ android {
         buildConfig = true   // Metadata.csv에 앱 버전을 남긴다
     }
 
+    // 고정 서명 키(2026-11-25): 어느 PC에서 빌드해도 같은 키로 서명해야 폰의 앱 위에 덮어서 업데이트된다(걸음 기록·앨범 유지).
+    // 키는 ../keystore/(git 제외). 없으면 그 PC의 기본 디버그 키를 쓴다 → 폰의 앱과 키가 다르면 설치가 거부된다.
+    val fixedKey = if (keyProps.isEmpty) null else signingConfigs.create("walkrawing") {
+        storeFile = rootProject.file("keystore/" + keyProps.getProperty("storeFile"))
+        storePassword = keyProps.getProperty("storePassword")
+        keyAlias = keyProps.getProperty("keyAlias")
+        keyPassword = keyProps.getProperty("keyPassword")
+    }
+
     buildTypes {
+        debug {
+            if (fixedKey != null) signingConfig = fixedKey
+        }
         release {
             isMinifyEnabled = false
+            if (fixedKey != null) signingConfig = fixedKey
         }
     }
 
