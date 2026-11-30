@@ -7,6 +7,7 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -532,7 +533,7 @@ object ArtScene {
         }
 
         // 4) 방향을 튼 곳 → 말레비치의 떠 있는 판(대각선으로 기울임). 가장 크게 튼 곳 = 빨강(주인공), 둘째 = 선 색(검은 판), 나머지 = 석고(모서리 선)
-        val turnList = turns(v, stopList).take(4)
+        val turnList = turns(v, stopList).take(2 + rng.nextInt(4))
         var slabNo = 0
         turnList.forEach { (i, ang) ->
             val a = v[max(0, i - 6)]; val c = v[min(n - 1, i + 6)]; val p = v[i]
@@ -576,7 +577,7 @@ object ArtScene {
             val p = curve.getPoint(clip.u.coerceIn(0.0, 1.0))
             val a = curve.getPoint(min(1.0, clip.u + 0.01)); val c = curve.getPoint(max(0.0, clip.u - 0.01))
             val head = if (hypot(a[0] - c[0], a[2] - c[2]) < 1e-6) rng.nextDouble() * 2 * PI else atan2(a[2] - c[2], a[0] - c[0])
-            val side = if (k % 2 == 0) 1 else -1
+            val side = if (rng.nextBoolean()) 1 else -1
             val y = max(p[1] + s * 0.15, s * 1.1 + 2.0)
             var type = types[k % types.size]
             var spot: DoubleArray? = null
@@ -635,8 +636,8 @@ object ArtScene {
             placed += if (type == "totem") doubleArrayOf(spot[0], (spot[1] + s) / 2, spot[2], max(s, (spot[1] + s) / 2)) else doubleArrayOf(spot[0], spot[1], spot[2], s)
         }
 
-        // 6) 솔 르윗의 불완전한 열린 정육면체: 출발점 바깥쪽, 좌대 위에
-        run {
+        // 6) 솔 르윗의 불완전한 열린 정육면체: 출발점 바깥쪽, 좌대 위에(작품마다 있거나 없거나)
+        if (rng.nextDouble() < 0.65) run {
             val half = 3.5 + 2.0 * rng.nextDouble()
             val out = atan2(v[0][2] - cz, v[0][0] - cx)
             val spot = findSpot(v[0], out, half * 1.8 + 5, half, half * 1.75) ?: return@run
@@ -660,7 +661,7 @@ object ArtScene {
         //  - 세운 막대(샌드백): 좌대에서 솟은 가는 세로선 몇 개
         //  - 리시츠키의 긴 축 / 샌드백의 실선 평면 중 하나
         // 가장 크게 두른 원은 둘(2026-11-25 사용자 지시): 크기·높이·기울기 방향·색이 서로 달라 겹쳐 보이게. 작은 원은 1~2개 더
-        val nRings = 2 + (if (rng.nextDouble() < 0.5) 2 else 1)
+        val nRings = 2 + rng.nextInt(3)
         val ta0 = rng.nextDouble() * 2 * PI
         for (k in 0 until nRings) {
             val big = k < 2
@@ -682,7 +683,7 @@ object ArtScene {
             b.ring(c, u, w, rad, when (k) { 0 -> second; 1 -> hero; 2 -> third; else -> pal.line }, if (big) 0.26 else 0.22, 0.88, n = if (big) 180 else 120)
         }
         // 직선 다발
-        val nBundles = 2 + rng.nextInt(2)
+        val nBundles = 1 + rng.nextInt(4)
         for (k in 0 until nBundles) {
             val ang = mainAxis + (rng.nextDouble() - 0.5) * 2.2
             val L = ext * (0.55 + 0.45 * rng.nextDouble())
@@ -699,8 +700,8 @@ object ArtScene {
                     col, if (j == 0) 0.2 else 0.11, if (j == 0) 0.95 else 0.75)
             }
         }
-        // 실 부채: 걸은 길 바깥 높은 한 점 → 길 위 점들
-        run {
+        // 실 부채: 걸은 길 바깥 높은 한 점 → 길 위 점들(작품마다 있거나 없거나)
+        if (rng.nextDouble() < 0.7) run {
             val ang = rng.nextDouble() * 2 * PI
             val apex = v3(cx + cos(ang) * ext * 0.55, maxY * (0.75 + 0.35 * rng.nextDouble()), cz + sin(ang) * ext * 0.55)
             b.group(Group("fan", apex[0], apex[1] / 2, apex[2], ext * 0.6, occluder = false, weight = 0.0))
@@ -714,7 +715,7 @@ object ArtScene {
             b.dot(apex, 0.7, hero)
         }
         // 세운 막대
-        repeat(3 + rng.nextInt(4)) { k ->
+        repeat(2 + rng.nextInt(7)) { k ->
             val ang = rng.nextDouble() * 2 * PI; val rr = ext * (0.2 + 0.4 * rng.nextDouble())
             val p0 = v3(cx + cos(ang) * rr, 0.0, cz + sin(ang) * rr)
             val top = 6 + rng.nextDouble() * maxY * 0.9
@@ -783,18 +784,21 @@ object ArtScene {
             return Obb(c, arrayOf(ax, ay, az), half)
         }
         fun pickCol(): Int { val x = rng.nextDouble(); return when { x < 0.32 -> pal.solid; x < 0.5 -> pal.line; x < 0.62 -> hero; x < 0.81 -> second; else -> third } }
-        val fillTarget = 18 + rng.nextInt(9)
+        // 2026-11-26 사용자 지시 "노래마다 조형물 배치·위치·모양을 다 랜덤하게": 작품마다 조각 수(12~33)·종류 비율·크기·떠 있는 비율을 새로 뽑는다
+        val fillTarget = 12 + rng.nextInt(22)
+        val typeNames = listOf("sphere", "block", "column", "pyramid", "frame", "arc", "plates", "pins")
+        val typeW = DoubleArray(typeNames.size) { -ln(1 - rng.nextDouble() * 0.999) }.let { w -> val t = w.sum(); DoubleArray(w.size) { w[it] / t } }
+        val sizeScale = 0.7 + 0.7 * rng.nextDouble()
+        val floatP = 0.3 + 0.5 * rng.nextDouble()
         val span = ext * 0.62
         var made = 0; var tries = 0; var pinsMade = 0; var fi = 0
         while (made < fillTarget && tries++ < 600) {
             val px = cx + (rng.nextDouble() * 2 - 1) * span; val pz = cz + (rng.nextDouble() * 2 - 1) * span
-            val sz = 1.4 + 4.6 * rng.nextDouble().let { it * it }
-            val tR = rng.nextDouble()
-            val type = when {
-                tR < 0.2 -> "sphere"; tR < 0.38 -> "block"; tR < 0.52 -> "column"; tR < 0.62 -> "pyramid"
-                tR < 0.74 -> "frame"; tR < 0.82 -> "arc"; tR < 0.92 -> "plates"; else -> if (pinsMade < 2) "pins" else "sphere"
-            }
-            val floating = type in setOf("sphere", "block", "frame", "plates") && rng.nextDouble() < 0.55
+            val sz = (1.4 + 4.6 * rng.nextDouble().let { it * it }) * sizeScale
+            var tR = rng.nextDouble(); var ti = 0
+            while (ti < typeW.size - 1 && tR > typeW[ti]) { tR -= typeW[ti]; ti++ }
+            val type = typeNames[ti].let { if (it == "pins" && pinsMade >= 2) "sphere" else it }
+            val floating = type in setOf("sphere", "block", "frame", "plates") && rng.nextDouble() < floatP
             val col = pickCol(); val neutral = col == pal.solid
             val lineCol = if (neutral) pal.line else col
             fi++

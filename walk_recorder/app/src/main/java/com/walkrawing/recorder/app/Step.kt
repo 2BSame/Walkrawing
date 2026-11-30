@@ -20,10 +20,12 @@ object Step {
     @Volatile var song = 0; private set
     @Volatile var songs = 0; private set
     @Volatile var songStartSec = 0L; private set
+    /** 지금 만드는 곡 이름·장르("07:00 걸음 · 풍악"). PhoneMaker가 곡마다 정한다(2026-11-30: 어느 곡을 만드는 중인지 보이게) */
+    @Volatile var songLabel = ""
 
     private fun f(ctx: Context) = File(ctx.filesDir, "last_step.txt")
 
-    fun begin(ctx: Context) { file = f(ctx); t0 = System.currentTimeMillis(); song = 0; songs = 0; songStartSec = 0; set("준비 중") }
+    fun begin(ctx: Context) { file = f(ctx); t0 = System.currentTimeMillis(); song = 0; songs = 0; songStartSec = 0; songLabel = ""; set("준비 중") }
 
     @Volatile var current: String? = null; private set
 
@@ -41,7 +43,7 @@ object Step {
         listener?.invoke(text, sec)
     }
 
-    fun end() { runCatching { file?.delete() }; file = null; listener = null; current = null }
+    fun end() { runCatching { file?.delete() }; file = null; listener = null; current = null; songLabel = "" }
 
     /** 지난번에 끝나지 않은 단계(앱이 꺼졌으면). 없으면 null */
     fun unfinished(ctx: Context): String? = f(ctx).takeIf { it.isFile && file == null }?.readText()

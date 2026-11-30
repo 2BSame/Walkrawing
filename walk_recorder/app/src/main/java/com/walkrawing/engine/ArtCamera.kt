@@ -19,6 +19,7 @@ import kotlin.math.tan
  *  - 처음 3초·끝 3초: 작품 전체가 화면에 다 들어오는 모습. 망원(좁은 화각)으로 축측도처럼 보이게(리시츠키의 프라운) 천천히 돈다.
  *    끝 장면은 반대쪽에서 조금 더 위에서(평면도 쪽으로) 본다.
  *  - 그 사이: 흰 공(걸음의 현재 위치, 그리지 않음)을 바라보며 그 둘레를 돈다. 공이 걸은 길을 따라가면 카메라도 따라간다.
+ *    공은 3D 선(xy = 걸은 길, z = 시간 높이) 위를 같은 빠르기로 간다: 선 전체 길이를 노래 길이(처음·끝 3초 뺀 시간)에 맞춘다(ArcLength).
  *    방향은 걸어가는 방향의 뒤쪽을 기준으로 옆으로 천천히 흔들리고(70초 주기), 높이·거리도 천천히 바뀐다.
  *  - 가림 대비: 장면마다 카메라 → 공 시선을 막는 구조물·튜브 조각, 카메라가 구조물 안에 들어가는 경우, 바닥 아래를 재서
  *    막히면 둘레의 다른 자리(옆으로 돌기·위로 올리기·다가가기)를 고른다. 고른 값은 시간으로 부드럽게 이어서 튀지 않게 한다.
@@ -34,7 +35,31 @@ object ArtCamera {
     const val FOV_OVER = 26.0
     const val FOV_VIEWER = 34.0
 
-    /** overview = 전체 모습 비중(1 = 전체, 0 = 따라가기), u = 흰 공의 진행도 */
+    /** 곡선의 3D 길이표: 지나온 길이의 비율(0~1) → 곡선 진행도 u. 점 3000개로 재고 그 사이는 직선으로 본다 */
+    class ArcLength(curve: Walk3D.Curve, private val k: Int = 3000) {
+        private val cum = DoubleArray(k + 1)
+        val length: Double
+        init {
+            var prev = curve.getPoint(0.0)
+            for (i in 1..k) {
+                val p = curve.getPoint(i.toDouble() / k)
+                cum[i] = cum[i - 1] + sqrt((p[0] - prev[0]) * (p[0] - prev[0]) + (p[1] - prev[1]) * (p[1] - prev[1]) + (p[2] - prev[2]) * (p[2] - prev[2]))
+                prev = p
+            }
+            length = cum[k]
+        }
+        fun uAt(frac: Double): Double {
+            if (length <= 0) return frac.coerceIn(0.0, 1.0)
+            val s = frac.coerceIn(0.0, 1.0) * length
+            var lo = 0; var hi = k
+            while (hi - lo > 1) { val mid = (lo + hi) / 2; if (cum[mid] <= s) lo = mid else hi = mid }
+            val seg = cum[hi] - cum[lo]
+            val f = if (seg > 1e-12) (s - cum[lo]) / seg else 0.0
+            return ((lo + f) / k).coerceIn(0.0, 1.0)
+        }
+    }
+
+    /** overview = 전체 모습 비중(1 = 전체, 0 = 따라가기), u = 흰 공의 진행도(곡선 위 자리) */
     class Shot(val cam: ArtRenderer.Cam, val u: Double, val overview: Double, val time: Double)
 
     fun dirOf(az: Double, el: Double) = doubleArrayOf(cos(el) * cos(az), sin(el), cos(el) * sin(az))
@@ -245,7 +270,11 @@ object ArtCamera {
         }
 
         val ts = DoubleArray(n) { it.toDouble() / fps }
-        val us = DoubleArray(n) { uAt(ts[it]) }
+        // 3D 길이 기준 등속(2026-11-25 사용자 지시: "xy로 길을 만들고 z(시간)로 높이를 준 3D 선의 길이를 재서 노래에 대입").
+        // 곡선의 진행도 u는 걸은 시간에 비례해서, 멈춘 곳(세로 기둥)에서는 공이 걷는 곳보다 몇 배 느리게 기어갔다.
+        // 그래서 uAt(시간 진행 0~1)을 '3D 선 위에서 지나온 길이의 비율'로 보고, 그 길이에 닿는 u를 찾는다 → 공이 선 위를 같은 빠르기로 간다
+        val arc = ArcLength(sc.curve)
+        val us = DoubleArray(n) { arc.uAt(uAt(ts[it])) }
         val os = DoubleArray(n) { overAt(ts[it]) }
         val balls = Array(n) { sc.curve.getPoint(us[it]) }
 
@@ -273,13 +302,13 @@ object ArtCamera {
         // 카메라가 높이 올라 거의 곧게 내려다본다(바닥 그림·평면도·그림자·막대그래프가 한 장으로 보이게). 1.6초 동안 오르고 내린다
         if (follow) {
             var tk = b + 12 + rng.nextDouble() * 6
-            while (tk + 6.5 < c) {
+            while (tk + 8.5 < c) {
                 val hold = 3.2 + rng.nextDouble() * 1.5
                 val up = 55 + rng.nextDouble() * 25
                 for (i in 0 until n) {
                     val t = ts[i]
-                    if (t < tk || t > tk + hold + 3.2) continue
-                    val e = smoother((t - tk) / 1.6) * (1 - smoother((t - tk - hold - 1.6) / 1.6))
+                    if (t < tk || t > tk + hold + 5.2) continue
+                    val e = smoother((t - tk) / 2.6) * (1 - smoother((t - tk - hold - 2.6) / 2.6))
                     elB[i] = elB[i] + (1.42 - elB[i]) * e
                     dB[i] = exp(ln(dB[i]) + (ln(up) - ln(dB[i])) * e)
                 }
@@ -319,6 +348,16 @@ object ArtCamera {
             dAz[i] = cand[best][0]; dEl[i] = cand[best][1]; dS[i] = cand[best][2]
         }
         val dAzS = gaussian(dAz, 0.7 * fps); val dElS = gaussian(dEl, 0.7 * fps); val dSS = gaussian(dS, 0.7 * fps)
+        // 따라가기 자리의 빠르기 제한(2026-11-26 "뛰어갈 때 카메라가 못 따라간다"): 방향 0.9 rad/s, 높이 0.55 rad/s, 거리는 초당 35%까지.
+        // 앞에서 뒤로, 뒤에서 앞으로 한 번씩 묶어 늦어지지 않게(앞을 내다보고 미리 돈다)
+        val azL = DoubleArray(n) { azB[it] + dAzS[it] }; val elL = DoubleArray(n) { (elB[it] + dElS[it]).coerceIn(-0.15, 1.48) }
+        val dL = DoubleArray(n) { ln(dB[it] * dSS[it]) }
+        fun limit(a: DoubleArray, perSec: Double) {
+            val m = perSec / fps
+            for (i in 1 until n) a[i] = a[i].coerceIn(a[i - 1] - m, a[i - 1] + m)
+            for (i in n - 2 downTo 0) a[i] = a[i].coerceIn(a[i + 1] - m, a[i + 1] + m)
+        }
+        limit(azL, 0.9); limit(elL, 0.55); limit(dL, 0.35)
 
         // 전체 모습
         val ang = angles(sc, seed, aspect)
@@ -327,7 +366,7 @@ object ArtCamera {
         return Array(n) { i ->
             val t = ts[i]; val o = os[i]
             // 따라가기
-            val azF = azB[i] + dAzS[i]; val elF = (elB[i] + dElS[i]).coerceIn(-0.15, 1.48); val dF = dB[i] * dSS[i]
+            val azF = azL[i]; val elF = elL[i]; val dF = exp(dL[i])
             if (o <= 1e-4) {
                 val dir = dirOf(azF, elF)
                 val e = DoubleArray(3) { balls[i][it] + dir[it] * dF }

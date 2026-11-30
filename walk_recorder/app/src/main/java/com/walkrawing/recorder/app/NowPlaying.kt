@@ -39,6 +39,13 @@ class IconView(ctx: Context, kind: String, private val color: Int = C.TEXT, priv
                 c.drawRoundRect(cx - gap - bw, cy - u, cx - gap, cy + u, bw / 4, bw / 4, paint)
                 c.drawRoundRect(cx + gap, cy - u, cx + gap + bw, cy + u, bw / 4, bw / 4, paint)
             }
+            "refresh" -> {                                        // 새로고침: 열린 원 + 화살촉
+                val ring = Paint(paint).apply { style = Paint.Style.STROKE; strokeWidth = u * 0.26f; strokeCap = Paint.Cap.ROUND }
+                val r = u * 0.78f
+                c.drawArc(cx - r, cy - r, cx + r, cy + r, -60f, 290f, false, ring)
+                val ax = cx + r * kotlin.math.cos(Math.toRadians(-60.0)).toFloat(); val ay = cy + r * kotlin.math.sin(Math.toRadians(-60.0)).toFloat()
+                c.drawPath(Path().apply { moveTo(ax + u * 0.42f, ay - u * 0.05f); lineTo(ax - u * 0.1f, ay - u * 0.45f); lineTo(ax - u * 0.12f, ay + u * 0.3f); close() }, paint)
+            }
             "gear" -> {                                           // 톱니바퀴: 둥근 테 + 톱니 8개
                 val ring = Paint(paint).apply { style = Paint.Style.STROKE; strokeWidth = u * 0.34f }
                 c.drawCircle(cx, cy, u * 0.62f, ring)

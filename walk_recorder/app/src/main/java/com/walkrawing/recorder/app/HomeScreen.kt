@@ -15,11 +15,22 @@ class HomeScreen(act: AppActivity) : Screen(act) {
     }
 
     // 설정은 오른쪽 위 톱니바퀴 → 오른쪽에서 나오는 서랍(2026-11-25 사용자 지시)
-    override fun build(): View = page(greet(), IconView(act, "gear").apply { contentDescription = "설정"; setOnClickListener { act.openSettings() } }) {
+    override fun build(): View = page(greet(), hbox(act) {
+        add(act.refreshButton(this@HomeScreen), act.dp(44), act.dp(44))
+        add(IconView(act, "gear").apply { contentDescription = "설정"; setOnClickListener { act.openSettings() } }, act.dp(44), act.dp(44))
+    }) {
         connectionBanner(act)?.let { add(it) }
         val songs = Library.albums.sumOf { it.doneTracks.size }
         add(hint(act, "앨범 ${Library.albums.size}개 · 곡 ${songs}개 · 나만의 보관함 ${Library.mine.sumOf { it.songs.size }}곡"))
         // 걸음 재기 버튼은 설정으로 옮겼다(2026-11-24 사용자 지시)
+        // 곡을 만드는 중이면 맨 위에 지금 곡과 진행(2026-11-30 사용자 지시). 누르면 만들기 화면
+        if (Step.current != null && Step.songs > 0) add(vbox(act, padDp = 14, gapDp = 4) {
+            background = round(C.PANEL, 12f, act, C.ACCENT2)
+            add(text(act, "곡 만드는 중 · ${minOf(Step.song, Step.songs)}/${Step.songs}", 15f, C.ACCENT2, bold = true))
+            if (Step.songLabel.isNotBlank()) add(text(act, Step.songLabel, 14f, C.TEXT))
+            add(progress(act, (Step.song - 1).coerceAtLeast(0), Step.songs, false))
+            setOnClickListener { act.select("make", if (PC_FEATURES) "songs" else "phone") }
+        })
         add(button(act, "＋ 곡 만들기", primary = true) { act.select("make", if (PC_FEATURES) "songs" else "phone") })
 
         val jobs = Library.albums.filter { it.making }

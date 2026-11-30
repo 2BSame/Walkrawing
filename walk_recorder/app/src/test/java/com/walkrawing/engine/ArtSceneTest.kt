@@ -60,7 +60,46 @@ class ArtSceneTest {
         val kinds = a.groups.map { it.kind }.toSet()
         println("[3D 작품] 묶음 ${a.groups.size}개 ${a.groups.groupingBy { it.kind }.eachCount()}  삼각형 ${a.nTri} 선 ${a.nSeg} 점 ${a.nDot}")
         assertTrue("걸음 조각이 있어야 함: $kinds", kinds.any { it in setOf("knot", "strings", "totem") })
-        assertTrue("판·원·정육면체가 있어야 함: $kinds", "slab" in kinds && "stop" in kinds && "cube" in kinds)
+        assertTrue("판·원이 있어야 함: $kinds", "slab" in kinds && "stop" in kinds)
+    }
+
+    /** 노래마다(만들 때마다 새 seed) 조형물 배치·개수·모양이 달라야 한다(2026-11-26) */
+    @Test fun differentEachSong() {
+        val sigs = (1L..6L).map { seed ->
+            val sc = ArtScene.compose(input("wall", seed * 7919))
+            val k = sc.groups.groupingBy { it.kind }.eachCount()
+            "${sc.nTri}/${sc.nSeg}/${sc.nDot}/${k["sphere"]}/${k["block"]}/${k["column"]}/${k["frame"]}"
+        }
+        println("[3D 작품] seed마다 " + sigs.joinToString(" | "))
+        assertTrue("작품마다 달라야 함: $sigs", sigs.toSet().size >= 5)
+    }
+
+    /** 뛰는 구간(빠르게 멀리·급하게 꺾음)이 있어도 카메라가 휙 돌지 않고 흰 공을 따라간다 */
+    @Test fun runningFollow() {
+        val lat0 = 36.5684; val lon0 = 128.7294
+        val pts = ArrayList<Walk3D.PathPoint>(); var t = 0.0; var x = 0.0; var y = 0.0
+        fun push() { pts += Walk3D.PathPoint(lat0 + y / 110540, lon0 + x / (111320 * cos(lat0 * PI / 180)), t); t += 1000 }
+        repeat(120) { x += 1.3; push() }                                   // 걷기
+        repeat(90) { k -> x += 4.2 * cos(k * 0.5); y += 4.2 * sin(k * 0.5) + 1.5; push() }   // 뛰며 지그재그
+        repeat(60) { y += 1.3; push() }                                    // 다시 걷기
+        val p = Walk3D.pathTo3D(pts)
+        val sc = ArtScene.compose(ArtScene.Input(p.vecs, demoClips(), 5L, "wall", "square", p.durationSec, p.distanceM))
+        val fps = 24; val n = 60 * fps
+        val shots = ArtCamera.plan(sc, n, fps, 1.0, 5L)
+        var worst = 0.0
+        for (i in 1 until n) {
+            val a = shots[i - 1]; val b = shots[i]
+            if (a.overview > 0 || b.overview > 0) continue
+            val da = DoubleArray(3) { a.cam.eye[it] - a.cam.target[it] }; val db = DoubleArray(3) { b.cam.eye[it] - b.cam.target[it] }
+            val la = Math.sqrt(da.sumOf { it * it }); val lb = Math.sqrt(db.sumOf { it * it })
+            val c = ((da[0] * db[0] + da[1] * db[1] + da[2] * db[2]) / (la * lb)).coerceIn(-1.0, 1.0)
+            worst = maxOf(worst, Math.acos(c) * fps)
+            // 카메라는 늘 흰 공을 바라본다
+            val ball = sc.curve.getPoint(b.u)
+            for (k in 0..2) assertEquals(ball[k], b.cam.target[k], 1e-9)
+        }
+        println("[3D 작품] 뛰는 구간 포함 카메라 최대 회전 ${"%.2f".format(worst)} rad/초")
+        assertTrue("카메라가 너무 빨리 돈다: $worst", worst < 1.25)
     }
 
     @Test fun cameraRules() {
@@ -90,6 +129,14 @@ class ArtSceneTest {
             println("[3D 작품] $pal 따라가기 ${follow}장 중 시선이 막힌 장면 $blocked")
             assertTrue("시선이 막힌 장면이 너무 많음 $blocked/$follow", blocked <= follow / 20)
             assertEquals(0.0, shots.first().u, 0.0); assertEquals(1.0, shots.last().u, 1e-9)
+            // 따라가는 동안 흰 공은 3D 선 위를 같은 빠르기로 간다(멈춘 곳 = 세로 기둥에서도 느려지지 않음)
+            val speeds = (1 until shots.size).filter { shots[it].overview == 0.0 && shots[it - 1].overview == 0.0 }.map { i ->
+                val p = sc.curve.getPoint(shots[i].u); val q = sc.curve.getPoint(shots[i - 1].u)
+                Math.sqrt((p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]) + (p[2] - q[2]) * (p[2] - q[2])) * fps
+            }.sorted()
+            val med = speeds[speeds.size / 2]
+            println("[3D 작품] $pal 공 속도 ${"%.2f".format(speeds.first())}~${"%.2f".format(speeds.last())}/초(가운데 ${"%.2f".format(med)})")
+            assertTrue("공 속도가 고르지 않음 ${speeds.first()}~${speeds.last()}", speeds.first() > med * 0.85 && speeds.last() < med * 1.15)
         }
     }
 

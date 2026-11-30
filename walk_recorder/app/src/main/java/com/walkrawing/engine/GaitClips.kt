@@ -93,44 +93,66 @@ object GaitClips {
      * 하루 기록들 → 걸음 조각 재료 count개. recs = (불러온 기록, 그 기록의 GPS 경로)를 Walk3D.mergeDay에 넣는 순서 그대로.
      * 시간은 Analysis.analyze와 같은 기준(align)으로 맞춰, 조각이 걸음 경로의 그 순간(u) 옆에 놓이게 한다.
      */
-    fun forDay(recs: List<Pair<RecordingReader.Loaded, List<Walk3D.PathPoint>>>, count: Int, gapSec: Double = 4.0): List<ArtScene.Clip> {
-        class Src(val t: DoubleArray, val x: DoubleArray, val y: DoubleArray, val z: DoubleArray, val offsetMs: Double, val t0Ms: Double)
+    fun forDay(recs: List<Pair<RecordingReader.Loaded, List<Walk3D.PathPoint>>>, count: Int, gapSec: Double = 4.0): List<ArtScene.Clip> =
+        forDayLazy(recs.map { (l, p) -> ({ l } as () -> RecordingReader.Loaded?) to p }, count, gapSec)
+
+    /**
+     * 메모리를 아끼는 판(2026-11-26 "기록 9개면 램 부족"): 기록을 한 번에 다 열어 두지 않고, 하나씩 열어 쓰고 바로 놓는다.
+     *  1) 기록마다 열어 걸음을 찾고 1~2초 창 후보만 남긴다(가속도 원본은 놓음)
+     *  2) 걸음 전체에 고르게 고른 창(+ 못 쓰면 대신할 옆 창들)이 든 기록만 다시 열어 모양을 뽑는다
+     * load가 null을 돌려주거나 실패한 기록은 건너뛴다(진행도 계산은 경로로 하므로 다른 기록의 자리는 맞다).
+     */
+    fun forDayLazy(recs: List<Pair<() -> RecordingReader.Loaded?, List<Walk3D.PathPoint>>>, count: Int, gapSec: Double = 4.0): List<ArtScene.Clip> {
+        class Acc(val t: DoubleArray, val x: DoubleArray, val y: DoubleArray, val z: DoubleArray, val steps: DoubleArray)
+        fun accOf(rec: RecordingReader.Loaded): Acc {
+            val present = listOfNotNull(rec.acc, rec.loc?.takeIf { it.n > 0 }, rec.grav?.takeIf { it.n > 0 }, rec.ped?.takeIf { it.n > 0 })
+            val (aligned, _) = RecordingReader.align(present)
+            val acc = aligned[0]
+            val grav = rec.grav?.let { g -> aligned.getOrNull(present.indexOf(g)) }
+            return Acc(acc.t, acc["x"], acc["y"], acc["z"], Analysis.detectSteps(acc, grav).first.t)
+        }
+        class Cand(val u: Double, val rec: Int, val w: DoubleArray)
         val use = recs.filter { it.second.size >= 2 }
-        var offset = 0.0
-        val srcs = ArrayList<Pair<Src, List<DoubleArray>>>()
-        var lastMs = 0.0
-        for ((rec, path) in use) {
-            val s = path.sortedBy { it.tMs }
-            val t0 = s.first().tMs
-            runCatching {
-                val present = listOfNotNull(rec.acc, rec.loc?.takeIf { it.n > 0 }, rec.grav?.takeIf { it.n > 0 }, rec.ped?.takeIf { it.n > 0 })
-                val (aligned, _) = RecordingReader.align(present)
-                val acc = aligned[0]
-                val grav = rec.grav?.let { g -> aligned.getOrNull(present.indexOf(g)) }
-                val steps = Analysis.detectSteps(acc, grav).first
-                srcs += Src(acc.t, acc["x"], acc["y"], acc["z"], offset, t0) to windows(steps.t)
-            }
-            lastMs = offset + (s.last().tMs - t0)
-            offset += s.last().tMs - t0 + gapSec * 1000
+        val offsets = DoubleArray(use.size); val t0s = DoubleArray(use.size)
+        var offset = 0.0; var lastMs = 0.0
+        for ((k, pr) in use.withIndex()) {
+            val s = pr.second.sortedBy { it.tMs }
+            offsets[k] = offset; t0s[k] = s.first().tMs
+            lastMs = offset + (s.last().tMs - s.first().tMs)
+            offset += s.last().tMs - s.first().tMs + gapSec * 1000
         }
         if (lastMs <= 0) return emptyList()
-        val cands = ArrayList<Pair<Double, Pair<Src, DoubleArray>>>()
-        for ((src, ws) in srcs) for (w in ws) {
-            val u = (src.offsetMs + ((w[0] + w[1]) / 2 * 1000 - src.t0Ms)) / lastMs
-            if (u in 0.02..0.98) cands += u to (src to w)
+        // 1) 후보
+        val cands = ArrayList<Cand>()
+        for ((k, pr) in use.withIndex()) {
+            runCatching {
+                val rec = pr.first() ?: return@runCatching
+                val a = accOf(rec)
+                for (w in windows(a.steps)) {
+                    val u = (offsets[k] + ((w[0] + w[1]) / 2 * 1000 - t0s[k])) / lastMs
+                    if (u in 0.02..0.98) cands += Cand(u, k, w)
+                }
+            }
+            System.gc()
+        }
+        if (cands.isEmpty()) return emptyList()
+        val sorted = cands.sortedBy { it.u }
+        val picks = spread(sorted.map { it.u to it }, count).map { (_, c) -> val i = sorted.indexOf(c); sorted.subList(i, min(sorted.size, i + 12)) }
+        // 2) 고른 창이 든 기록만 다시 열어 모양 뽑기
+        val shapes = HashMap<Cand, Pair<Array<DoubleArray>, Double>?>()
+        for (k in picks.flatten().map { it.rec }.distinct().sorted()) {
+            runCatching {
+                val rec = use[k].first() ?: return@runCatching
+                val a = accOf(rec)
+                for (c in picks.flatten()) if (c.rec == k && c !in shapes) shapes[c] = shape(a.t, a.x, a.y, a.z, c.w[0], c.w[1])
+            }
+            System.gc()
         }
         val out = ArrayList<ArtScene.Clip>()
-        // 고른 창이 쓸 수 없으면(흔들림이 거의 없음) 옆 후보로
-        val sorted = cands.sortedBy { it.first }
-        for ((_, pick) in spread(cands, count)) {
-            var idx = sorted.indexOfFirst { it.second === pick }
-            var tries = 0
-            while (idx in sorted.indices && tries++ < 12) {
-                val (src, w) = sorted[idx].second
-                val got = shape(src.t, src.x, src.y, src.z, w[0], w[1])
-                if (got != null) { out += ArtScene.Clip(sorted[idx].first, w[1] - w[0], got.second, got.first); break }
-                idx++
-            }
+        for (alts in picks) {
+            val c = alts.firstOrNull { shapes[it] != null } ?: continue
+            val (pts, e) = shapes[c]!!
+            out += ArtScene.Clip(c.u, c.w[1] - c.w[0], e, pts)
         }
         return out.distinctBy { it.u }
     }

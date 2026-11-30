@@ -133,6 +133,33 @@ object Period {
         return PeriodUnit(id, kind, title, children.flatMap { it.dates }, rows, amps, day, children, walked = day.steps >= 10)
     }
 
+    /**
+     * 곡 하나에 넣는 구간 수 최대치(2026-11-26 W-50 조사). 작곡 엔진은 구간마다 최소 2마디를 주므로, 1시간 기록 9개(구간 수백 개)를
+     * 그대로 넣으면 목표 2분 30초가 무시되고 25분짜리 곡(음 5만 개)이 나와 폰 메모리가 모자랐다.
+     * 구간이 이보다 많으면 이웃 구간을 고르게 묶어 이 수로 줄인다(걸음·거리·시간은 합치고 템포·세기는 평균). 짧은 기록은 그대로다.
+     */
+    const val MAX_SEGMENTS = 12
+
+    /** 구간이 많으면 이웃끼리 묶어 max개로 줄인 묶음(걸음 세기 amps도 같이 묶음) */
+    fun mergeSegments(u: PeriodUnit, max: Int = MAX_SEGMENTS): PeriodUnit {
+        val n = u.rows.size
+        if (n <= max) return u
+        val groups = (0 until max).map { g -> (g * n / max) until ((g + 1) * n / max) }.filter { !it.isEmpty() }
+        val rows = ArrayList<SegRow>(); val amps = ArrayList<List<Double>>()
+        groups.forEachIndexed { gi, r ->
+            val rs = r.map { u.rows[it] }
+            val dur = rs.sumOf { it.duration }; val steps = rs.sumOf { it.steps }; val dist = rs.sumOf { it.distM }
+            fun wAvg(f: (SegRow) -> Double, w: (SegRow) -> Double): Double { val tw = rs.sumOf(w); return if (tw > 0) rs.sumOf { f(it) * w(it) } / tw else rs.sumOf(f) / rs.size }
+            val cadRows = rs.filter { it.cadence != null && it.steps > 0 }
+            val cad = if (cadRows.isEmpty()) null else cadRows.sumOf { it.cadence!! * it.steps } / cadRows.sumOf { it.steps }.toDouble()
+            rows += SegRow(gi, if (steps > 0) "walk" else "stop", rs.first().start, rs.last().end, dur, steps, cad,
+                wAvg({ it.amp }, { it.steps.toDouble() }), wAvg({ it.energy }, { it.duration }), dist,
+                wAvg({ it.stopRatio }, { it.duration }), if (steps > 0) dist / steps else 0.0)
+            amps += r.flatMap { u.amps.getOrElse(it) { emptyList() } }
+        }
+        return PeriodUnit(u.id, u.kind, u.title, u.dates, rows, amps, u.day, u.children, u.date, u.recordings, u.starts, u.walked)
+    }
+
     /** 작곡 엔진 입력: (구간 표, 걸음 표, 요약). 걸음 표는 seg·amp·stride만 쓴다(t는 0,1,2…) */
     fun composerInput(u: PeriodUnit): Triple<List<SegRow>, Steps, Day> {
         val seg = ArrayList<Int>(); val amp = ArrayList<Double>()
@@ -240,7 +267,7 @@ object Period {
 
     /** 곡 하나 작곡(works.run_job의 작곡 부분). 소리 만들기는 SoundTest/Mixdown 경로 */
     fun compose(job: Job): Composed {
-        val (seg, steps, day) = composerInput(job.unit)
+        val (seg, steps, day) = composerInput(mergeSegments(job.unit))            // 긴 하루도 목표 길이 안에(MAX_SEGMENTS)
         val seed = job.seed
         if (NewGenres.isNew(job.genre)) {
             val s = NewGenres.compose(seg, steps, seed, job.genre, targetSongSec = job.sec)

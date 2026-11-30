@@ -40,6 +40,7 @@ class AppActivity : AppCompatActivity() {
     private val stacks = linkedMapOf<String, MutableList<Screen>>()
     var tab = "home"; private set
     private var pollJob: Job? = null
+    private var lastRecordsKey: String? = null
     private val onPlayer = { renderBar() }
     private val onLibrary = { current()?.let { if (it.signature() != it.shownSig) redraw() }; updateBadge() }
     private var scroll: ScrollView? = null
@@ -114,6 +115,10 @@ class AppActivity : AppCompatActivity() {
         pollJob?.cancel()
         pollJob = scope.launch {
             while (true) {
+                // 새 걸음 기록이 끝났으면(걸음 재기·자동 기록) 지금 화면을 다시 그린다 → 화면이 알아서 기록을 다시 읽는다
+                val k = PhoneMaker.recordsKey(this@AppActivity)
+                if (lastRecordsKey != null && k != lastRecordsKey) redraw()
+                lastRecordsKey = k
                 Library.refresh(this@AppActivity)
                 Uploads.autoUpload(this@AppActivity, scope)
                 delay(if (Library.makingCount > 0) 2_000 else 10_000)
@@ -142,6 +147,15 @@ class AppActivity : AppCompatActivity() {
         if (sub != null) st.last().sub = sub
         showTop(fresh = true)
         renderNav()
+    }
+
+    /** 새로고침 버튼(↻): 그 화면이 걸음 기록·앨범을 다시 읽는다 */
+    fun refreshButton(s: Screen): View = IconView(this, "refresh").apply {
+        contentDescription = "새로고침"
+        setOnClickListener {
+            animate().rotationBy(360f).setDuration(450).start()
+            scope.launch { Library.refresh(this@AppActivity); s.reload() }
+        }
     }
 
     /** 기록을 가져온 뒤: 탭마다 기억해 둔 화면(읽어 둔 걸음 기록 목록 등)을 버리고 새로 연다 */
@@ -363,11 +377,13 @@ abstract class Screen(val act: AppActivity) {
     open fun onShown() {}
     open fun signature(): String = ""
     open fun onPlayer() {}
+    /** 새로고침 버튼: 읽어 둔 데이터를 버리고 다시 읽는다. 기본은 다시 그리기 */
+    open fun reload() { act.redraw() }
 
     /** 제목 + 내용. right가 있으면 제목 줄 오른쪽 끝에 둔다(홈의 설정 톱니바퀴) */
     fun page(title: String, right: View? = null, build: LinearLayout.() -> Unit): LinearLayout = vbox(act, padDp = 18, gapDp = 14) {
         if (right == null) add(text(act, title, 26f, bold = true))
-        else add(hbox(act) { add(text(act, title, 26f, bold = true), 0, -2, 1f); add(right, act.dp(44), act.dp(44)) })
+        else add(hbox(act) { add(text(act, title, 26f, bold = true), 0, -2, 1f); add(right, if (right is IconView) act.dp(44) else -2, act.dp(44)) })
         build()
     }
 }

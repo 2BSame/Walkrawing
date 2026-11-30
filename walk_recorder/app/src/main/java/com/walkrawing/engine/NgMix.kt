@@ -118,6 +118,7 @@ object NgMix {
             "citypop" -> addExtra("city", City.bed(song, n, song.seed))
             "pungak" -> {
                 addExtra("drums", Korean.renderHits(song.hits, n, song.seed, gugak))
+                gugak?.release()                                    // 트랙마다 쓴 녹음만 펼치고, 다 그리면 버린다
                 if (gugak != null && song.sampled.isNotEmpty()) {
                     val music = Stereo(n)
                     val mel = listOf(Triple("gayageum", "gayageum", -0.3 to 0.43), Triple("haegeum", "haegeum", 0.35 to 0.34),
@@ -128,9 +129,11 @@ object NgMix {
                     for ((tr, nm, pg) in mel) {
                         val f = melEq[tr] ?: melEq.getValue("taepyeongso")
                         music.add(f(Sampler.renderTrack(song, tr, nm, n, pg.first, pg.second, gugak)))
+                        gugak.release()
                     }
                     addExtra("music", music)
                     addExtra("bass", eq(Sampler.renderTrack(song, "geomungo", "geomungo", n, 0.1, 0.17, gugak), hp = 55.0))
+                    gugak.release()
                 }
             }
         }
@@ -476,6 +479,14 @@ object NgMix {
     interface Gugak {
         /** 선율 악기: 층(약·중·강)마다 [(음높이, 녹음)], 뜯는 악기인지 */
         fun melodic(name: String): Pair<List<List<Pair<Double, Stereo>>>, Boolean>
+        /**
+         * melodic과 같지만 녹음은 실제로 쓸 때 읽는다(2026-11-26: 국악 녹음을 악기마다 통째로 펼치면 수백 MB라 폰 메모리가 모자랐다).
+         * 기본은 melodic을 그대로 감싼다(테스트용 원음).
+         */
+        fun melodicLazy(name: String): Pair<List<List<Pair<Double, () -> Stereo>>>, Boolean> =
+            melodic(name).let { (layers, pluck) -> layers.map { l -> l.map { (m, s) -> m to { s } } } to pluck }
+        /** 트랙 하나를 다 그렸을 때: 펼쳐 둔 녹음을 버려 메모리를 비운다 */
+        fun release() {}
         /** 타악 한 타격(종류, 층 0~2). 없는 종류면 null */
         fun kitFile(kind: String, layer: Int): Stereo?
         fun hasKit(kind: String): Boolean
@@ -549,11 +560,11 @@ object NgMix {
             return readAt(src, pos, cnt)
         }
 
-        private fun layerOf(layers: List<List<Pair<Double, Stereo>>>, vel: Int) =
+        private fun <T> layerOf(layers: List<List<Pair<Double, T>>>, vel: Int) =
             layers[if (vel < 62) 0 else if (vel < 96) 1 else 2].ifEmpty { layers[1] }
 
         fun renderTrack(song: NewGenres.NgSong, track: String, name: String, n: Int, pan: Double, gain: Double, gugak: Gugak): Stereo {
-            val (layers, pluck) = gugak.melodic(name)
+            val (layers, pluck) = gugak.melodicLazy(name)
             val t = song.tracks.getValue(track)
             val notes = t.notes.sortedBy { it.start }
             val raw = t.bendsRaw.sortedBy { it.first }
@@ -565,7 +576,8 @@ object NgMix {
                 for (nt in notes) if (groups.isNotEmpty() && nt.start - groups.last().last().end < LEGATO_GAP) groups.last() += nt else groups += mutableListOf(nt)
                 val xf = (LEGATO_XF * SR).toInt()
                 for (grp in groups) for ((k, nt) in grp.withIndex()) {
-                    val (m, src) = layerOf(layers, nt.velocity).minBy { abs(it.first - nt.pitch) }
+                    val (m, srcF) = layerOf(layers, nt.velocity).minBy { abs(it.first - nt.pitch) }
+                    val src = srcF()
                     val last = k == grp.size - 1
                     val s0 = if (k == 0) nt.start else max(nt.start - LEGATO_XF, grp[k - 1].start)
                     val e0 = if (last) nt.end + 0.12 else grp[k + 1].start + LEGATO_XF
@@ -583,7 +595,8 @@ object NgMix {
                 return out
             }
             for (nt in notes) {
-                val (m, src0) = layerOf(layers, nt.velocity).minBy { abs(it.first - nt.pitch) }
+                val (m, src0F) = layerOf(layers, nt.velocity).minBy { abs(it.first - nt.pitch) }
+                val src0 = src0F()
                 val dur = nt.end - nt.start
                 val tail = if (pluck) 0.6 else 0.12
                 var L = ((dur + tail) * SR).toInt()

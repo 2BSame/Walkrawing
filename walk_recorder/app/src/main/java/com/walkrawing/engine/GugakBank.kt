@@ -34,6 +34,24 @@ class GugakBank(private val dir: File) : NgMix.Gugak {
         return out to o.getBoolean("pluck")
     }
 
+    /** 녹음은 그 음을 실제로 칠 때 읽는다(악기 녹음 전체가 아니라 곡에 나오는 음 근처 것만) */
+    override fun melodicLazy(name: String): Pair<List<List<Pair<Double, () -> Stereo>>>, Boolean> {
+        val o = index.getJSONObject("melodic").getJSONObject(name)
+        val layers = o.getJSONArray("layers")
+        val out = (0 until layers.length()).map { li ->
+            val arr = layers.getJSONArray(li)
+            (0 until arr.length()).map { k ->
+                val e = arr.getJSONObject(k)
+                val file = e.getString("file"); val gain = e.getDouble("gain")
+                e.getDouble("m") to { load(file, gain) }
+            }
+        }
+        return out to o.getBoolean("pluck")
+    }
+
+    /** 펼쳐 둔 녹음을 버린다(트랙 하나를 다 그린 뒤) */
+    override fun release() { cache.clear() }
+
     override fun hasKit(kind: String) = index.getJSONObject("kit").has(kind)
 
     override fun kitFile(kind: String, layer: Int): Stereo? {

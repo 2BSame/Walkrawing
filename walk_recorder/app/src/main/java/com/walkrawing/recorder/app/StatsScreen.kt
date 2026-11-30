@@ -30,9 +30,14 @@ class StatsScreen(act: AppActivity) : Screen(act) {
     private var anchor: LocalDate? = null          // 보고 있는 기간 안의 날(처음에는 마지막으로 걸은 날)
     private var calMonth: YearMonth? = null        // 달력에 보이는 달
 
+    private var loadedKey: String? = null
+
+    override fun reload() { recs = null; onShown(); act.redraw() }
+
     override fun onShown() {
         if (busy) return
         busy = true
+        loadedKey = PhoneMaker.recordsKey(act)
         act.scope.launch {
             recs = withContext(Dispatchers.Default) { runCatching { PhoneMaker.records(act) }.getOrDefault(emptyList()) }
             busy = false
@@ -59,7 +64,8 @@ class StatsScreen(act: AppActivity) : Screen(act) {
         act.redraw()
     }
 
-    override fun build(): View = page("걸음 통계") {
+    override fun build(): View = page("걸음 통계", act.refreshButton(this)) {
+        if (!busy && recs != null && loadedKey != PhoneMaker.recordsKey(act)) onShown()     // 새 걸음 기록이 생김
         val all = recs
         if (all == null) { add(hint(act, "걸음 기록을 분석하는 중입니다…")); return@page }
         val walks = all.filter { it.day != null && it.day.steps > 0 }

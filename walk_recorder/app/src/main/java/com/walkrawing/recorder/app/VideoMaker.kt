@@ -48,8 +48,9 @@ object VideoMaker {
 
     fun dir(ctx: Context) = File(ctx.filesDir, "videos").apply { mkdirs() }
 
+    /** note = 만든 뒤 알릴 말(메모리에 맞게 기록 하나로 줄였거나 곡을 5분에서 잘랐을 때) */
     class Video(val id: String, val file: File, val title: String, val genre: String, val seconds: Double, val distanceM: Double,
-                val work: String? = null, val aspect: String = "")
+                val work: String? = null, val aspect: String = "", val note: String? = null)
 
     fun list(ctx: Context): List<Video> = dir(ctx).listFiles { f -> f.name.endsWith(".json") }?.mapNotNull { j ->
         runCatching {
@@ -76,15 +77,119 @@ object VideoMaker {
         return true
     }
 
-    /** 장면 준비: 그날 경로 + 걸음 조각 재료 + 새 무작위 값(만들 때마다 다른 작품) */
-    private class Prepared(val path: Walk3D.Path, val input: ArtScene.Input, val scene: ArtScene.Scene, val title: String, val salt: Long)
+    // ------------------------------------------------------------------ 무엇으로 만들까(2026-11-26 사용자 지시: 자동 · 곡 선택 · 기록 선택)
+    /** 영상의 재료. Day = 그날(자동), Record = 기록 하나, Song = 보관함의 곡 하나(그 곡을 만든 기록이 3D가 된다) */
+    sealed class Source {
+        class Day(val date: String) : Source()
+        class Record(val rec: Period.Record) : Source()
+        class Song(val albumId: String, val albumTitle: String, val track: Track) : Source()
+    }
 
-    private fun prepare(ctx: Context, recs: List<Period.Record>, date: String, opt: Options, onProgress: (String, Double) -> Unit): Prepared {
-        val day = LocalDate.parse(date)
-        val todays = recs.filter { it.date == date && it.day != null }
-        require(todays.isNotEmpty()) { "이 날에는 걸은 기록이 없습니다." }
+    /** 노래(영상) 길이 상한: 5분(2026-11-26 사용자 지시). 더 긴 곡은 5분에서 자르고 끝을 서서히 줄인다 */
+    const val MAX_SONG_SEC = 300.0
+    /** 새로 만드는 곡의 길이(자동·기록 선택) */
+    const val NEW_SONG_SEC = 120.0
+
+    /** 한 단계(어떤 기록들로 만들지)와 그 이름 */
+    class Level(val recs: List<Period.Record>, val label: String)
+
+    /**
+     * 메모리·시간 예측. level = 메모리에 맞는 첫 단계(전체 → 가장 긴 기록 → 다음 기록 …), ok = 그 단계로도 넉넉한가.
+     * needMb·freeMb = 예상 최대 사용량·지금 남은 양(MB), seconds = 예상 소요 시간, songSec = 영상(곡) 길이
+     */
+    class Estimate(val levels: List<Level>, val start: Int, val needMb: Int, val freeMb: Int, val ok: Boolean,
+                   val seconds: Double, val songSec: Double, val trimmed: Boolean) {
+        val level get() = levels.getOrNull(start)
+    }
+
+    private fun hm(r: Period.Record) = r.start.substring(11, 16)
+    private fun durMs(r: Period.Record) = r.path.maxOfOrNull { it.tMs }?.minus(r.path.minOf { it.tMs }) ?: 0.0
+
+    /** 재료 → 단계들: 처음은 전체, 기록이 여럿이면 그다음은 긴 기록부터 하나씩 */
+    fun levels(all: List<Period.Record>, src: Source, ctx: Context? = null): List<Level> {
+        val recs: List<Period.Record> = when (src) {
+            is Source.Day -> all.filter { it.date == src.date && it.day != null && it.path.size >= 2 }
+            is Source.Record -> listOf(src.rec)
+            is Source.Song -> songRecords(all, src, ctx)
+        }.sortedBy { it.start }
+        if (recs.isEmpty()) return emptyList()
+        val out = ArrayList<Level>()
+        out += Level(recs, if (recs.size == 1) "기록 ${hm(recs[0])}" else "그날 기록 ${recs.size}개 전체")
+        if (recs.size > 1) recs.sortedByDescending { durMs(it) }.forEach { out += Level(listOf(it), "가장 긴 기록부터: ${hm(it)}") }
+        return out
+    }
+
+    /** 곡을 만든 기록: 하루 앨범의 첫 곡 = 그날 전체, 나머지 곡 = 제목의 시각(HH:MM 걸음)과 같은 기록. 주간·월간은 앨범 날짜의 기록 전부 */
+    private fun songRecords(all: List<Period.Record>, src: Source.Song, ctx: Context?): List<Period.Record> {
+        val a = ctx?.let { Offline.album(it, src.albumId) }
+        val dates = a?.raw?.optJSONArray("dates")?.let { d -> List(d.length()) { d.getString(it) } }?.toSet() ?: emptySet()
+        val mine = all.filter { it.date in dates && it.day != null && it.path.size >= 2 }
+        if (a?.scope == "day" && src.track.order > 1) {
+            val t = Regex("""(\d{1,2}):(\d{2})""").find(src.track.title)?.value
+            mine.firstOrNull { hm(it) == t }?.let { return listOf(it) }
+        }
+        return mine
+    }
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("video_make", Context.MODE_PRIVATE)
+
+    /** 지금 쓸 수 있는 메모리(바이트) */
+    private fun freeBytes(): Long {
+        System.gc()
+        val rt = Runtime.getRuntime()
+        return rt.maxMemory() - (rt.totalMemory() - rt.freeMemory())
+    }
+
+    /**
+     * 한 단계의 예상 최대 메모리(바이트). 단계마다 따로 쓰고 비우므로 가장 큰 단계 + 바탕:
+     *  걸음 조각 읽기(가장 큰 기록 CSV × 1.6) / 곡 만들기(소리 × 3, 풍악은 국악 녹음 +64MB) 또는 곡 풀기(소리 × 1.2) /
+     *  그리기(화소 × 27바이트 + 인코더) + 소리
+     */
+    private fun needBytes(ctx: Context, opt: Options, level: Level, songSec: Double, newSong: Boolean, genre: String?): Long {
+        val sessions = runCatching { Uploads.sessions(ctx) }.getOrDefault(emptyList())
+        val csv = level.recs.maxOfOrNull { GaitReader.csvBytes(ctx, it, sessions) } ?: 0L
+        val pcm = (songSec * SongAudio.RATE * 4).toLong()
+        val px = opt.width.toLong() * opt.height
+        val gait = (csv * 1.6).toLong()
+        val song = if (newSong) pcm * 3 + (if (genre == "pungak" || genre == "random") 64L shl 20 else 16L shl 20) else (pcm * 1.2).toLong()
+        val draw = px * 27 + (12L shl 20) + pcm
+        return (24L shl 20) + maxOf(gait, song, draw)
+    }
+
+    /** 예상 소요 시간(초): 장면 그리기(이 폰에서 잰 값으로 고쳐 감) + 곡 만들기·풀기 + 걸음 조각 읽기 */
+    private fun needSeconds(ctx: Context, opt: Options, level: Level, songSec: Double, newSong: Boolean, genre: String?): Double {
+        val p = prefs(ctx)
+        val msPerMpx = p.getFloat("ms_per_mpx", 80f).toDouble()
+        val frames = songSec * opt.fps
+        val draw = frames * msPerMpx * (opt.width * opt.height / 1e6) / 1000
+        val song = if (newSong) p.getFloat("song_sec_" + (genre ?: "pop"), if (genre == "pungak") 90f else 45f).toDouble() else 6.0
+        return draw + song + level.recs.size * 4.0 + 4
+    }
+
+    /** 만들기 전 예측(화면에 보여 줄 값). 메모리가 모자라면 단계를 내려 본다 */
+    fun estimate(ctx: Context, all: List<Period.Record>, src: Source, opt: Options): Estimate? {
+        val lv = levels(all, src, ctx)
+        if (lv.isEmpty()) return null
+        val newSong = src !is Source.Song
+        val raw = if (src is Source.Song) src.track.seconds.takeIf { it > 0 } ?: Offline.file(ctx, src.albumId, src.track.file)?.let { SongAudio.seconds(it) } ?: NEW_SONG_SEC else NEW_SONG_SEC
+        val songSec = minOf(raw, MAX_SONG_SEC)
+        val genre = if (src is Source.Song) src.track.genre else opt.genre
+        val free = freeBytes()
+        var start = lv.indices.firstOrNull { needBytes(ctx, opt, lv[it], songSec, newSong, genre) < free * 0.85 } ?: -1
+        val ok = start >= 0
+        if (!ok) start = lv.size - 1
+        val need = needBytes(ctx, opt, lv[start], songSec, newSong, genre)
+        return Estimate(lv, start, (need shr 20).toInt(), (free shr 20).toInt(), ok, needSeconds(ctx, opt, lv[start], songSec, newSong, genre), songSec, raw > MAX_SONG_SEC)
+    }
+
+    /** 장면 준비: 경로 + 걸음 조각 재료 + 새 무작위 값(만들 때마다·노래마다 다른 작품) */
+    private class Prepared(val path: Walk3D.Path, val input: ArtScene.Input, val scene: ArtScene.Scene, val title: String, val salt: Long, val date: String)
+
+    private fun prepare(ctx: Context, level: Level, title: String, opt: Options, onProgress: (String, Double) -> Unit): Prepared {
+        val todays = level.recs.filter { it.day != null }
+        require(todays.isNotEmpty()) { "걸은 기록이 없습니다." }
         val pts = Walk3D.mergeDay(todays.map { it.path })
-        require(pts.size >= 2) { "이 날의 기록에 GPS 위치가 없어 경로를 그릴 수 없습니다(실내이거나 위치를 껐을 수 있습니다)." }
+        require(pts.size >= 2) { "기록에 GPS 위치가 없어 경로를 그릴 수 없습니다(실내이거나 위치를 껐을 수 있습니다)." }
         val path = Walk3D.pathTo3D(pts)
         onProgress("걸음 조각을 고르는 중…", 0.0)
         val clips = GaitReader.clips(ctx, todays, GaitReader.count(path.durationSec))
@@ -93,48 +198,102 @@ object VideoMaker {
         // 진행도마다 걸음 템포·하루 중 시각(인포그래픽·움직임 색). 못 만들면 없이
         val timeline = runCatching { ArtTimeline.build(todays) }.getOrNull()
         val input = ArtScene.Input(path.vecs, clips, salt, palette, opt.shape, path.durationSec, path.distanceM, timeline?.first, timeline?.second)
-        return Prepared(path, input, ArtScene.compose(input), "${day.monthValue}월 ${day.dayOfMonth}일, 하루 걸음", salt)
+        return Prepared(path, input, ArtScene.compose(input), title, salt, todays.first().date)
+    }
+
+    private fun titleOf(src: Source, level: Level): String {
+        val d = LocalDate.parse(level.recs.first().date)
+        val md = "${d.monthValue}월 ${d.dayOfMonth}일"
+        return when {
+            src is Source.Song -> src.track.title.ifBlank { src.albumTitle }
+            level.recs.size == 1 && (src is Source.Record || level.label.startsWith("가장")) -> "$md ${hm(level.recs[0])} 걸음"
+            else -> "$md, 하루 걸음"
+        }
+    }
+
+    /**
+     * 단계를 내려 가며 해 보기: 예측으로 고른 단계부터 시작하고, 그래도 메모리가 모자라 실패하면(OutOfMemoryError) 다음 단계(다음으로 긴 기록 하나)로.
+     * 반환 = (결과, 실제로 쓴 단계)
+     */
+    private fun <T> withLevels(ctx: Context, all: List<Period.Record>, src: Source, opt: Options, onProgress: (String, Double) -> Unit,
+                               body: (Level) -> T): Pair<T, Level> {
+        val est = estimate(ctx, all, src, opt) ?: error("만들 기록이 없습니다.")
+        var last: Throwable? = null
+        for (i in est.start until est.levels.size) {
+            val lv = est.levels[i]
+            if (i > est.start) onProgress("메모리가 모자라 줄여서 다시: ${lv.label}", 0.0)
+            try { return body(lv) to lv } catch (e: OutOfMemoryError) { last = e; System.gc() }
+        }
+        throw IllegalStateException("메모리가 모자라 만들지 못했습니다. 더 짧은 곡이나 기록을 골라 주세요.", last)
     }
 
     /** 영상 없이 3D 작품만(보관함 > 3D 작품). 몇 초 걸린다 */
-    fun makeWork(ctx: Context, recs: List<Period.Record>, date: String, opt: Options, onProgress: (String, Double) -> Unit): Works3D.Work {
-        val p = prepare(ctx, recs, date, opt, onProgress)
-        onProgress("작품을 담는 중…", 0.5)
-        return Works3D.save(ctx, p.title, date, p.input, null, p.scene)
+    fun makeWork(ctx: Context, all: List<Period.Record>, src: Source, opt: Options, onProgress: (String, Double) -> Unit): Works3D.Work =
+        withLevels(ctx, all, src, opt, onProgress) { lv ->
+            val p = prepare(ctx, lv, titleOf(src, lv), opt, onProgress)
+            onProgress("작품을 담는 중…", 0.5)
+            Works3D.save(ctx, p.title, p.date, p.input, null, p.scene)
+        }.first
+
+    /** 영상 만들기. 오래 걸리므로 백그라운드에서. onProgress(설명, 0~1). 줄여서 만들었으면 Video.note에 적는다 */
+    fun make(ctx: Context, all: List<Period.Record>, src: Source, opt: Options, onProgress: (String, Double) -> Unit): Video {
+        val est = estimate(ctx, all, src, opt)
+        val (v, lv) = withLevels(ctx, all, src, opt, onProgress) { lv -> makeLevel(ctx, src, lv, opt, onProgress) }
+        val note = when {
+            est != null && lv !== est.levels[0] -> "그날 기록이 많아 메모리에 맞게 '${lv.label.substringAfter(": ")}' 기록 하나로 만들었습니다."
+            est?.trimmed == true -> "곡이 길어 5분까지만 썼습니다."
+            else -> null
+        }
+        return Video(v.id, v.file, v.title, v.genre, v.seconds, v.distanceM, v.work, v.aspect, note)
     }
 
-    /** 하루 영상 만들기. 오래 걸리므로 백그라운드에서. onProgress(설명, 0~1) */
-    fun make(ctx: Context, recs: List<Period.Record>, date: String, opt: Options, onProgress: (String, Double) -> Unit): Video {
-        val day = LocalDate.parse(date)
-        val p = prepare(ctx, recs, date, opt, onProgress)
+    private fun makeLevel(ctx: Context, src: Source, level: Level, opt: Options, onProgress: (String, Double) -> Unit): Video {
+        val p = prepare(ctx, level, titleOf(src, level), opt, onProgress)
         val path = p.path
-
-        // 1) 곡
-        onProgress("곡을 만드는 중…", 0.0)
-        val unit = Period.dayUnit(day, recs.filter { it.date == date })
-        // 만들 때마다 다른 곡(앨범과 같은 방식: 새 무작위 값으로 장르·곡 시드)
         val salt = p.salt
-        val genre = if (opt.genre == "random") PhoneMaker.randomGenres(3, java.util.Random(salt)).last() else opt.genre
-        val job = PhoneMaker.varyPop(listOf(Period.Job(0, "video_$date", unit, PhoneMaker.songSeed(Period.unitSeed(unit), salt, 0), genre, 120.0,
-            "${unit.title} 영상")), java.util.Random(salt)).first().first
-        val song = Period.compose(job)
-        val pcm = SoundTest.renderPcm(ctx, genre, song.midi, song.ng)
+        val t0 = System.currentTimeMillis()
+        // 1) 곡: 새로 만들기(자동·기록) 또는 보관함의 곡 풀기(곡 선택, 5분까지)
+        val genre: String; val bpm: Double; val pcm: ShortArray
+        if (src is Source.Song) {
+            onProgress("곡을 여는 중…", 0.0)
+            val f = Offline.file(ctx, src.albumId, src.track.file) ?: error("곡 파일이 폰에 없습니다.")
+            pcm = SongAudio.decode(f, MAX_SONG_SEC)
+            genre = src.track.genre; bpm = src.track.bpm.toDouble()
+        } else {
+            onProgress("곡을 만드는 중…", 0.0)
+            val unit = Period.dayUnit(LocalDate.parse(p.date), level.recs)
+            // 만들 때마다 다른 곡(앨범과 같은 방식: 새 무작위 값으로 장르·곡 시드)
+            genre = if (opt.genre == "random") PhoneMaker.randomGenres(3, java.util.Random(salt)).last() else opt.genre
+            val job = PhoneMaker.varyPop(listOf(Period.Job(0, "video_${p.date}", unit, PhoneMaker.songSeed(Period.unitSeed(unit), salt, 0), genre, NEW_SONG_SEC,
+                "${unit.title} 영상")), java.util.Random(salt)).first().first
+            val song = Period.compose(job)
+            val full = SoundTest.renderPcm(ctx, genre, song.midi, song.ng)
+            pcm = if (full.size / 2 > MAX_SONG_SEC * SongAudio.RATE) full.copyOf((MAX_SONG_SEC * SongAudio.RATE).toInt() * 2) else full
+            bpm = song.bpm.toDouble()
+            prefs(ctx).edit().putFloat("song_sec_$genre", ((System.currentTimeMillis() - t0) / 1000.0).toFloat()).apply()
+        }
+        System.gc()
 
         // 2) 영상 + 소리
-        val id = date.replace("-", "") + "_" + System.currentTimeMillis() % 100000
+        val id = p.date.replace("-", "") + "_" + System.currentTimeMillis() % 100000
         val out = File(dir(ctx), "$id.mp4")
         val plan = VideoPlan.plan(pcm.size / 2, opt.fps)
         val size = pickSize(opt)
         onProgress("카메라 길을 짜는 중…", 0.0)
+        val tDraw = System.currentTimeMillis()
         try {
             encode(out, p.scene, salt, size.first, size.second, opt.fps, plan, pcm,
-                p.title to "걸음, 3D · ${VideoPlan.info(path.distanceM, path.durationSec)} · ${genreName(genre)}", genre, song.bpm.toDouble()) { onProgress("영상을 그리는 중…", it) }
+                p.title to "걸음, 3D · ${VideoPlan.info(path.distanceM, path.durationSec)} · ${genreName(genre)}", genre, bpm) { onProgress("영상을 그리는 중…", it) }
         } catch (e: Throwable) { out.delete(); throw e }
+        // 이 폰에서 장면 한 장(백만 화소당) 그리는 데 걸린 시간 → 다음 예측에(반씩 섞어 고쳐 감)
+        val ms = (System.currentTimeMillis() - tDraw).toDouble() / plan.frames / (size.first * size.second / 1e6)
+        val pr = prefs(ctx); pr.edit().putFloat("ms_per_mpx", ((pr.getFloat("ms_per_mpx", ms.toFloat()) + ms) / 2).toFloat()).apply()
         // 같은 장면을 보관함의 3D 작품에도
-        val work = runCatching { Works3D.save(ctx, p.title, date, p.input, id, p.scene).id }.getOrNull()
+        val work = runCatching { Works3D.save(ctx, p.title, p.date, p.input, id, p.scene).id }.getOrNull()
         File(dir(ctx), "$id.json").writeText(JSONObject().put("title", p.title).put("genre", genre).put("seconds", plan.seconds)
-            .put("distance_m", path.distanceM).put("date", date).put("shape", opt.shape).put("aspect", opt.aspect)
-            .put("palette", p.input.palette).put("work", work ?: "").toString())
+            .put("distance_m", path.distanceM).put("date", p.date).put("shape", opt.shape).put("aspect", opt.aspect)
+            .put("palette", p.input.palette).put("work", work ?: "").put("source", when (src) { is Source.Song -> "song"; is Source.Record -> "record"; else -> "day" })
+            .put("records", level.recs.size).toString())
         return Video(id, out, p.title, genre, plan.seconds, path.distanceM, work, opt.aspect)
     }
 

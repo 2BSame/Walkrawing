@@ -84,13 +84,12 @@ object PhoneMaker {
 
     private val cache = HashMap<String, Period.Record?>()
 
+    // 기록 폴더를 zip으로 묶지 않고 바로 읽는다(2026-11-26: 1시간 기록 9개를 묶고 통째로 읽다가 메모리가 모자랐음).
+    // 분석 결과(Record)는 작아서 기억해 두고, 원본 센서 값은 기록 하나를 다 읽으면 버린다.
     private fun toRecord(ctx: Context, s: SessionInfo): Period.Record? = cache.getOrPut(s.name) {
-        val zip = SessionStore(sessionsRoot(ctx)).exportZip(s.dir, exportsDir(ctx))
-        try {
-            recordOf(zip, s.name, s.name.removePrefix("walk_").let {
-                runCatching { LocalDateTime.parse(it, DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")) }.getOrNull()
-            })
-        } finally { zip.delete() }
+        recordOf(s.dir, s.name, s.name.removePrefix("walk_").let {
+            runCatching { LocalDateTime.parse(it, DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")) }.getOrNull()
+        }).also { System.gc() }
     }
 
     /** 앱에 든 예시 기록(Examples). 파일 이름의 날짜·시각(…2026-11-17_01-11-30)을 시작 시각 대신 쓸 수 있다 */
@@ -105,6 +104,13 @@ object PhoneMaker {
     /** 끝난 기록을 모두 분석한다(오래 걸림: 백그라운드에서) */
     /** 마지막 records()에서 읽지 못한 기록과 이유(화면에 보여 준다) */
     var readErrors: List<String> = emptyList(); private set
+
+    /**
+     * 끝난 걸음 기록 이름들(가볍다: 폴더만 본다). 화면이 읽어 둔 목록과 이것이 다르면 새 기록이 생긴 것이라 다시 읽는다
+     * (2026-11-25 사용자 지시: 걸은 뒤 앱을 껐다 켜야 목록에 떴음).
+     */
+    fun recordsKey(ctx: Context): String =
+        runCatching { Uploads.sessions(ctx).filter { Uploads.finished(it) }.joinToString(",") { it.name } }.getOrDefault("")
 
     fun records(ctx: Context): List<Period.Record> {
         val errs = ArrayList<String>()
@@ -123,19 +129,31 @@ object PhoneMaker {
             "week" to weeks.reversed().map { Card(it, it) }, "month" to months.reversed().map { Card(it, it) })
     }
 
-    /** 앨범 하나 만들기. onProgress(끝낸 곡, 전체 곡). 돌려주는 값은 앨범 id */
-    fun make(ctx: Context, recs: List<Period.Record>, scope: String, target: String, onProgress: (Int, Int) -> Unit): String {
+    /** 앨범 제목(make가 붙이는 것과 같다): "11/26 하루", "주간 2026-W48", "월간 2026-11" */
+    fun albumTitle(scope: String, target: String): String = when (scope) {
+        "week" -> "주간 $target"; "month" -> "월간 $target"
+        else -> runCatching { LocalDate.parse(target).let { "${it.monthValue}/${it.dayOfMonth} 하루" } }.getOrDefault(target)
+    }
+
+    /** make의 결과: 앨범 id, 새로 만든 곡 수, 이미 있어서 건너뛴 곡 수 */
+    class Made(val id: String, val made: Int, val kept: Int)
+
+    /**
+     * 앨범 하나 만들기. onProgress(끝낸 곡, 만들 곡).
+     * base(덮어쓰기, 2026-11-26 사용자 지시): 그 앨범에 이미 있는 곡은 만들지 않고 건너뛰고, 아직 없는 곡(새 기록)만 만들어 그 앨범에 더한다.
+     */
+    fun make(ctx: Context, recs: List<Period.Record>, scope: String, target: String, base: Album? = null, onProgress: (Int, Int) -> Unit): Made {
         val (kind, unit, title) = when (scope) {
             "week" -> Triple("week", Period.weekUnit(target, recs), "주간 $target")
             "month" -> Triple("month", Period.monthUnit(target, recs), "월간 $target")
             else -> { val d = LocalDate.parse(target); Triple("day", Period.dayUnit(d, recs.filter { it.date == target }), "${d.monthValue}/${d.dayOfMonth} 하루") }
         }
         require(unit.walked) { "이 기간에는 걸은 기록이 없습니다." }
-        val id = "phone_" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
+        val id = base?.id ?: ("phone_" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")))
         val dir = Offline.dir(ctx, id).apply { mkdirs() }
         // 만들 때마다 다르게(2026-11-24 사용자 지시): 새 무작위 값(salt)을 섞어 장르 순서와 곡마다의 시드를 정한다.
         // 곡 시드가 시작 진행·멜로디 모티프·조·진행 고르기를 정하므로, 곡끼리도 만들 때마다도 달라진다. salt는 album.json에 남긴다.
-        val salt = java.security.SecureRandom().nextLong()
+        val salt = base?.raw?.optLong("seed_salt")?.takeIf { base.raw.has("seed_salt") } ?: java.security.SecureRandom().nextLong()
         val rng = Random(salt xor Period.unitSeed(unit))
         // 곡 목록(작업, 곡 제목). 장르는 곡마다 랜덤(pop 최소 2곡, 이웃 곡끼리 컨셉이 안 겹치게)
         val plan: List<Pair<Period.Job, String>> = if (kind == "day") {
@@ -164,18 +182,14 @@ object PhoneMaker {
                 j.what.replace("(주간 시드: 같은 조·모티프)", ""), j.form, j.intro, j.introSeed)
         }
         val (jobs, popNotes) = varyPop(seeded, rng).let { v -> v.map { it.first } to v.map { it.second } }
+        // 덮어쓰기: 예전 앨범에서 다 만든 곡(파일이 있는 것)을 제목으로 찾아 그대로 쓴다
+        val oldTracks = HashMap<String, JSONObject>()
+        base?.raw?.optJSONArray("tracks")?.let { a -> for (k in 0 until a.length()) a.optJSONObject(k)?.let { t ->
+            if (t.optString("status") == "done" && File(dir, t.optString("file")).isFile) oldTracks.putIfAbsent(t.optString("title"), t) } }
+        val slotsOut = arrayOfNulls<JSONObject>(plan.size)
+        plan.forEachIndexed { i, (_, trackTitle) -> oldTracks[trackTitle]?.let { slotsOut[i] = JSONObject(it.toString()).put("order", i + 1) } }
+        val todo = plan.indices.filter { slotsOut[it] == null }
         val tracks = JSONArray()
-        plan.forEachIndexed { i, (_, trackTitle) ->
-            val j = jobs[i]
-            Step.set("곡 ${i + 1}/${jobs.size} 작곡 중(${j.genre})")
-            val c = Period.compose(j)
-            val file = "${j.name}.mp3"
-            val n = SoundTest.renderMp3(ctx, j.genre, c.midi, c.ng, File(dir, file))
-            tracks.put(JSONObject().put("order", i + 1).put("title", trackTitle).put("what", j.what)
-                .put("status", "done").put("file", file).put("genre", j.genre).put("form", popNotes[i] ?: c.form).put("key", c.key).put("bpm", c.bpm)
-                .put("bpm_peak", c.bpmPeak).put("seconds", n / 2 / 44100.0).put("progression", c.progression))
-            onProgress(i + 1, jobs.size)
-        }
         val days = if (kind == "day") listOf(unit) else unit.children.flatMap { if (it.kind == "chunk") it.children else listOf(it) }
         val slots = JSONArray().also { a -> (if (kind == "month") unit.children else days).forEach { a.put(JSONObject().put("steps", it.day.steps).put("walked", it.walked)) } }
         val d = unit.day
@@ -190,9 +204,38 @@ object PhoneMaker {
         val album = JSONObject().put("id", id).put("target", target).put("detail", detail)
             .put("dates", JSONArray(unit.dates)).put("recordings", JSONArray().also { a -> used.forEach { a.put(JSONObject().put("session", it.source).put("date", it.date)) } })
             .put("phone", true).put("title", title).put("scope", scope).put("genre", "random").put("seed_salt", salt)
-            .put("demo", false).put("status", "done").put("done", jobs.size).put("total", jobs.size).put("cover", "")
-            .put("created", LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))).put("tracks", tracks)
-        File(dir, "album.json").writeText(album.toString())
-        return id
+            .put("demo", false).put("status", "partial").put("done", 0).put("total", jobs.size).put("cover", base?.cover ?: "")
+            .put("created", base?.created?.takeIf { it.isNotBlank() } ?: LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))).put("tracks", tracks)
+        fun save() {
+            val arr = JSONArray(); slotsOut.forEach { if (it != null) arr.put(it) }
+            album.put("tracks", arr).put("done", arr.length()).put("status", if (arr.length() == plan.size) "done" else "partial")
+            val tmp = File(dir, "album.json.tmp")
+            tmp.writeText(album.toString())
+            if (!tmp.renameTo(File(dir, "album.json"))) { File(dir, "album.json").writeText(album.toString()); tmp.delete() }
+        }
+        if (todo.isEmpty()) { save(); return Made(id, 0, plan.size) }
+
+        // 한 곡씩: 곡 하나를 끝까지 만들어 MP3로 저장하고 앨범(보관함)에 넣은 뒤, 그 곡에 쓴 메모리를 비우고 다음 곡으로
+        // (2026-11-26 사용자 지시: 한 번에 다 하지 말고 한 곡 만들어 보관함에 넣고 또 만들기 → 램 아끼기).
+        // 중간에 멈춰도(메모리 부족·앱 꺼짐) 이미 만든 곡은 보관함에 남는다(상태 partial).
+        todo.forEachIndexed { k, i ->
+            val trackTitle = plan[i].second
+            val j = jobs[i]
+            Step.songLabel = "$trackTitle · ${genreName(j.genre)}"
+            Step.set("곡 ${k + 1}/${todo.size} 작곡 중(${j.genre})")
+            val file = "${j.name}.mp3"
+            val t = run {
+                val c = Period.compose(j)
+                val n = SoundTest.renderMp3(ctx, j.genre, c.midi, c.ng, File(dir, file))
+                JSONObject().put("order", i + 1).put("title", trackTitle).put("what", j.what)
+                    .put("status", "done").put("file", file).put("genre", j.genre).put("form", popNotes[i] ?: c.form).put("key", c.key).put("bpm", c.bpm)
+                    .put("bpm_peak", c.bpmPeak).put("seconds", n / 2 / 44100.0).put("progression", c.progression)
+            }
+            slotsOut[i] = t
+            save()
+            System.gc()                                             // 이 곡의 소리 버퍼를 다음 곡 전에 비운다
+            onProgress(k + 1, todo.size)
+        }
+        return Made(id, todo.size, plan.size - todo.size)
     }
 }

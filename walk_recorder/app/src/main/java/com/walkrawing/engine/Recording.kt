@@ -1,7 +1,10 @@
 package com.walkrawing.engine
 
+import java.io.BufferedReader
 import java.io.File
 import java.io.InputStream
+import java.io.Reader
+import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 
 /**
@@ -20,15 +23,31 @@ class Table(val columns: List<String>, val data: List<DoubleArray>) {
     }
 
     companion object {
-        fun parse(text: String): Table {
-            val lines = text.split('\n').map { it.trimEnd('\r') }.filter { it.isNotEmpty() }
-            val header = splitCsv(lines.first())
-            val cols = List(header.size) { DoubleArray(lines.size - 1) }
-            for (r in 1 until lines.size) {
-                val cells = splitCsv(lines[r])
-                for (c in header.indices) cols[c][r - 1] = num(cells.getOrNull(c))
+        fun parse(text: String): Table = parse(text.reader())
+
+        /**
+         * 한 줄씩 읽어 숫자 열로 바로 쌓는다(2026-11-26: 1시간 기록은 CSV 하나가 30MB를 넘어서, 파일 전체를 글자로 읽고
+         * 줄로 쪼개면 폰 메모리가 모자랐다). 결과는 예전(전체를 읽어 줄로 쪼갬)과 같다: 빈 줄은 건너뛰고 줄 끝 CR은 뗀다.
+         */
+        fun parse(reader: Reader): Table {
+            val br = reader as? BufferedReader ?: BufferedReader(reader, 1 shl 16)
+            br.use {
+                var line: String? = br.readLine()
+                while (line != null && line.isEmpty()) line = br.readLine()
+                val header = splitCsv(line ?: error("빈 CSV입니다"))
+                var cap = 4096
+                var cols = Array(header.size) { DoubleArray(cap) }
+                var n = 0
+                while (true) {
+                    val l = br.readLine() ?: break
+                    if (l.isEmpty()) continue
+                    if (n == cap) { cap *= 2; val old = cols; cols = Array(old.size) { old[it].copyOf(cap) } }
+                    val cells = splitCsv(l)
+                    for (c in header.indices) cols[c][n] = num(cells.getOrNull(c))
+                    n++
+                }
+                return Table(header.map { it.trim() }, cols.map { it.copyOf(n) })
             }
-            return Table(header.map { it.trim() }, cols)
         }
 
         private fun num(s: String?): Double {
@@ -71,24 +90,36 @@ object RecordingReader {
 
     class Loaded(val label: String, val acc: Frame, val grav: Frame?, val loc: Frame?, val ped: Frame?, val files: Map<String, String>)
 
-    /** zip 파일·폴더·zip 내용(바이트) 모두 받는다 */
-    fun load(file: File): Loaded =
-        if (file.isDirectory) loadFrom(file.nameWithoutExtension, file.walkTopDown().filter { it.isFile && it.name.endsWith(".csv", true) }
-            .associate { it.path to { it.readText() } })
-        else load(file.nameWithoutExtension, file.inputStream())
+    /** 쓰는 센서 CSV인지(가속도·중력·위치·만보기). 자이로·방향 등은 읽지 않는다 */
+    private val WANTED = SENSOR_FILES.values.flatten().map { it.lowercase() }.toSet()
+    private fun wanted(name: String) = name.endsWith(".csv", true) &&
+        name.substringAfterLast('/').substringAfterLast('\\').substringBeforeLast('.').lowercase() in WANTED
+
+    /**
+     * zip 파일·폴더 모두 받는다. 쓰는 CSV만, 필요할 때 한 줄씩 읽는다(2026-11-26: 메모리 부족 고침).
+     * 폴더 = 폰의 걸음 기록 폴더(zip으로 묶지 않고 바로 읽는다).
+     */
+    fun load(file: File): Loaded {
+        if (file.isDirectory) return loadFrom(file.nameWithoutExtension, file.walkTopDown().filter { it.isFile && wanted(it.name) }
+            .associate { f -> f.path to { f.reader(Charsets.UTF_8) } })
+        ZipFile(file).use { zf ->
+            val entries = zf.entries().asSequence().filter { !it.isDirectory && wanted(it.name) }.toList()
+            return loadFrom(file.nameWithoutExtension, entries.associate { e -> e.name to { zf.getInputStream(e).reader(Charsets.UTF_8) } })
+        }
+    }
 
     fun load(label: String, zip: InputStream): Loaded {
-        val texts = LinkedHashMap<String, String>()
+        val bytes = LinkedHashMap<String, ByteArray>()
         ZipInputStream(zip).use { z ->
             while (true) {
                 val e = z.nextEntry ?: break
-                if (!e.isDirectory && e.name.endsWith(".csv", true)) texts[e.name] = z.readBytes().toString(Charsets.UTF_8)
+                if (!e.isDirectory && wanted(e.name)) bytes[e.name] = z.readBytes()
             }
         }
-        return loadFrom(label, texts.mapValues { (_, v) -> { v } })
+        return loadFrom(label, bytes.mapValues { (_, v) -> { v.inputStream().reader(Charsets.UTF_8) } })
     }
 
-    private fun loadFrom(label: String, files: Map<String, () -> String>): Loaded {
+    private fun loadFrom(label: String, files: Map<String, () -> Reader>): Loaded {
         // 같은 이름이 여럿이면 경로가 짧은 것(맨 위)
         val byStem = LinkedHashMap<String, String>()
         for (n in files.keys.sortedBy { it.length }) {

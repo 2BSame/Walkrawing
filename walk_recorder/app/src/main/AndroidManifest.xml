@@ -22,6 +22,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- 곡 만들기 진행 알림(WorkService) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
     <uses-feature android:name="android.hardware.sensor.accelerometer" android:required="true" />
     <uses-feature android:name="android.hardware.sensor.stepcounter" android:required="false" />
@@ -74,6 +76,12 @@
             android:name=".app.Sculpture3DActivity"
             android:exported="false"
             android:theme="@style/Theme.Walkrawing" />
+
+        <!-- 곡 만들기 진행 알림(앱을 내려도 진행을 보고, 만들기가 멈추지 않게) -->
+        <service
+            android:name=".app.WorkService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <service
             android:name=".app.PlaybackService"
