@@ -10,7 +10,6 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.MediaPlayer
-import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -22,7 +21,7 @@ import com.walkrawing.recorder.R
 /**
  * 재생 목록과 지금 곡. 화면(아래 재생 막대·앨범 화면)은 Player.listen으로 바뀐 것을 듣는다.
  * 실제 소리는 PlaybackService(포그라운드 서비스)가 내므로 화면을 꺼도 계속 재생된다.
- * 곡은 폰에 받아 둔 파일(Offline)이 있으면 그것을, 없으면 PC에서 바로 스트리밍한다.
+ * 곡은 폰 안의 파일(앨범 = Offline, 나만의 보관함 = LocalMine)을 재생한다.
  */
 object Player {
     data class Song(
@@ -48,14 +47,14 @@ object Player {
 
     fun songOf(context: Context, a: Album, t: Track) = Song(
         "a:${a.id}:${t.order}", t.title, "${a.title} · ${genreName(t.genre)}", t.genre,
-        "/library/${a.id}/${Pc.enc(t.file)}", Offline.file(context, a.id, t.file)?.path, a.coverPath,
+        "", Offline.file(context, a.id, t.file)?.path, a.coverPath,
         ownerAlbum = a.id, ownerOrder = t.order,
     )
     /** 폰의 나만의 보관함(LocalMine) 곡: 복사해 둔 파일로 재생 */
     fun songOf(context: Context, c: Mine, s: MineSong) = songOf(c, s).copy(localPath = LocalMine.songFile(context, c.id, s)?.path)
     fun songOf(c: Mine, s: MineSong) = Song(
         "m:${c.id}:${s.sid}", s.title, "${c.name} · ${genreName(s.genre)}", s.genre,
-        "/library/_mine/${c.id}/${s.file}", null, c.songCover(s), ownerMine = c.id, ownerSid = s.sid,
+        "", null, c.songCover(s), ownerMine = c.id, ownerSid = s.sid,
     )
 
     fun play(context: Context, songs: List<Song>, start: Int = 0) {
@@ -120,8 +119,7 @@ class PlaybackService : Service() {
         p.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
         try {
-            if (s.localPath != null) p.setDataSource(s.localPath)
-            else p.setDataSource(this, Uri.parse(Pc.url(s.serverPath)), Pc.headers)
+            p.setDataSource(s.localPath ?: error("곡 파일이 폰에 없습니다"))
         } catch (e: Exception) {
             Player.playing = false; Player.changed(); return
         }

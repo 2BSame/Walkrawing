@@ -4,8 +4,6 @@ import android.content.Context
 import com.walkrawing.engine.Analysis
 import com.walkrawing.engine.Period
 import com.walkrawing.recorder.core.SessionInfo
-import com.walkrawing.recorder.core.SessionStore
-import com.walkrawing.recorder.exportsDir
 import com.walkrawing.recorder.sessionsRoot
 import java.io.File
 import java.time.LocalDate
@@ -17,18 +15,20 @@ import org.json.JSONObject
 import kotlin.math.abs
 
 /**
- * 2-7: PC 없이 폰에서 하루·주간·월간 앨범 만들기. 폰의 걸음 기록 → 분석(Analysis) → 기간 묶기(Period) → 작곡 →
- * 소리(SoundTest.renderMp3) → filesDir/offline/<id>/ 에 album.json + MP3. 이 형식은 PC에서 받은 앨범과 같아서
- * 보관함·재생 화면이 그대로 쓴다. 표지는 아직 없다(표지 편집기는 PC 서버 쪽).
+ * 폰에서 하루·주간·월간 앨범 만들기: 폰의 걸음 기록 → 분석(Analysis) → 기간 묶기(Period) → 작곡 →
+ * 소리(SongRenderer.renderMp3) → filesDir/offline/<id>/ 에 album.json + MP3. 보관함·재생 화면이 이것을 읽는다.
+ * 표지는 다 만든 뒤 표지 편집기(CoverActivity)나 3D 작품에서 고른다.
  */
 object PhoneMaker {
     private val CONCEPT = mapOf("pop" to "팝", "citypop" to "팝", "lofi" to "잔잔", "ambient" to "잔잔",
-        "jazz" to "재즈", "bossa" to "재즈", "dnb" to "전자", "pungak" to "국악")
-    private val POOL = listOf("lofi", "jazz", "ambient", "citypop", "bossa", "dnb", "pungak")
+        "jazz" to "재즈", "bossa" to "재즈", "dnb" to "전자")
+    // 풍악은 폰에서 소리가 계속 깨져서 앱에서 뺐다(2026-12-01 사용자 지시). 엔진 코드는 남아 있다
+    private val POOL = listOf("lofi", "jazz", "ambient", "citypop", "bossa", "dnb")
 
-    /** make_album.random_genres: pop 2곡, 나머지는 덜 나온 장르·컨셉 순, 이웃 곡끼리 컨셉이 안 겹치게 섞기 */
+    /** 장르 고르기(파이썬 make_album.random_genres를 바꿈): pop 1곡, 나머지는 덜 나온 장르·컨셉 순, 이웃 곡끼리 컨셉이 안 겹치게 섞기 */
     fun randomGenres(n: Int, rng: Random): List<String> {
-        val out = ArrayList<String>(); repeat(minOf(2, n)) { out += "pop" }
+        // pop은 앨범마다 1곡(2026-12-01 사용자 지시, 예전에는 최소 2곡). 나머지 6장르는 고르게, 느낌이 겹치지 않게
+        val out = ArrayList<String>(); repeat(minOf(1, n)) { out += "pop" }
         while (out.size < n) {
             val gc = POOL.associateWith { g -> out.count { it == g } }
             val cc = CONCEPT.values.toSet().associateWith { c -> out.count { CONCEPT[it] == c } }
@@ -110,12 +110,12 @@ object PhoneMaker {
      * (2026-11-25 사용자 지시: 걸은 뒤 앱을 껐다 켜야 목록에 떴음).
      */
     fun recordsKey(ctx: Context): String =
-        runCatching { Uploads.sessions(ctx).filter { Uploads.finished(it) }.joinToString(",") { it.name } }.getOrDefault("")
+        runCatching { Sessions.all(ctx).filter { Sessions.finished(it) }.joinToString(",") { it.name } }.getOrDefault("")
 
     fun records(ctx: Context): List<Period.Record> {
         val errs = ArrayList<String>()
         fun <T> tryRead(name: String, f: () -> T?): T? = try { f() } catch (e: Throwable) { errs += "$name: ${e.message ?: e.javaClass.simpleName}"; null }
-        val out = Uploads.sessions(ctx).filter { Uploads.finished(it) }.mapNotNull { s -> tryRead(s.name) { toRecord(ctx, s) } } +
+        val out = Sessions.all(ctx).filter { Sessions.finished(it) }.mapNotNull { s -> tryRead(s.name) { toRecord(ctx, s) } } +
             Examples.names(ctx).mapNotNull { n -> tryRead("예시 " + n.removeSuffix(".zip")) { exampleRecord(ctx, n) } }
         readErrors = errs
         return out.sortedBy { it.start }
@@ -155,9 +155,9 @@ object PhoneMaker {
         // 곡 시드가 시작 진행·멜로디 모티프·조·진행 고르기를 정하므로, 곡끼리도 만들 때마다도 달라진다. salt는 album.json에 남긴다.
         val salt = base?.raw?.optLong("seed_salt")?.takeIf { base.raw.has("seed_salt") } ?: java.security.SecureRandom().nextLong()
         val rng = Random(salt xor Period.unitSeed(unit))
-        // 곡 목록(작업, 곡 제목). 장르는 곡마다 랜덤(pop 최소 2곡, 이웃 곡끼리 컨셉이 안 겹치게)
+        // 곡 목록(작업, 곡 제목). 장르는 곡마다 랜덤(pop 1곡, 이웃 곡끼리 컨셉이 안 겹치게)
         val plan: List<Pair<Period.Job, String>> = if (kind == "day") {
-            // PC(make_album.plan)와 같다: 그날 전체 한 곡(150초) + 기록이 여럿이면 기록마다 한 곡(120초)
+            // 파이썬 make_album.plan과 같다: 그날 전체 한 곡(150초) + 기록이 여럿이면 기록마다 한 곡(120초)
             val d = LocalDate.parse(target)
             val mine = recs.filter { it.date == target }.sortedBy { it.start }
             val seed = Period.unitSeed(unit)
@@ -226,7 +226,7 @@ object PhoneMaker {
             val file = "${j.name}.mp3"
             val t = run {
                 val c = Period.compose(j)
-                val n = SoundTest.renderMp3(ctx, j.genre, c.midi, c.ng, File(dir, file))
+                val n = SongRenderer.renderMp3(ctx, j.genre, c.midi, c.ng, File(dir, file))
                 JSONObject().put("order", i + 1).put("title", trackTitle).put("what", j.what)
                     .put("status", "done").put("file", file).put("genre", j.genre).put("form", popNotes[i] ?: c.form).put("key", c.key).put("bpm", c.bpm)
                     .put("bpm_peak", c.bpmPeak).put("seconds", n / 2 / 44100.0).put("progression", c.progression)

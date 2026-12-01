@@ -31,7 +31,7 @@ import org.json.JSONObject
 /**
  * 하루 걸음 영상(2-8, 2026-11-25 작품 영상으로 바꿈): 그날의 GPS 경로로 3D 작품(ArtScene: 걸음 튜브 + 추상미술 구조물 + 걸음 1~2초로 만든 조각)을
  * 만들고, 카메라(ArtCamera)가 처음 3초·끝 3초는 전체를, 그 사이는 숨긴 흰 공(현재 위치)을 기준으로 돌며 따라간다. 그날의 곡을 깔아 MP4로 저장한다.
- *  기록(하루 묶음) → 걸음 조각 재료(GaitReader) → 장면 → 곡 만들기(Period·SoundTest.renderPcm) → 길이 = 곡 길이 → 장면 그리기(ArtRenderer) → H.264 + AAC → MediaMuxer.
+ *  기록(하루 묶음) → 걸음 조각 재료(GaitReader) → 장면 → 곡 만들기(Period·SongRenderer.renderPcm) → 길이 = 곡 길이 → 장면 그리기(ArtRenderer) → H.264 + AAC → MediaMuxer.
  *  화면은 정사각(1:1) 또는 미술관 액자 비율(4:5). 같은 장면은 보관함의 '3D 작품'에도 담는다(Works3D).
  * 그리기·카메라 계산은 engine(JVM 테스트 ArtSceneTest). 이 파일은 안드로이드 인코더(MediaCodec)와 파일만 다룬다.
  */
@@ -142,16 +142,16 @@ object VideoMaker {
 
     /**
      * 한 단계의 예상 최대 메모리(바이트). 단계마다 따로 쓰고 비우므로 가장 큰 단계 + 바탕:
-     *  걸음 조각 읽기(가장 큰 기록 CSV × 1.6) / 곡 만들기(소리 × 3, 풍악은 국악 녹음 +64MB) 또는 곡 풀기(소리 × 1.2) /
+     *  걸음 조각 읽기(가장 큰 기록 CSV × 1.6) / 곡 만들기(소리 × 3 + 16MB) 또는 곡 풀기(소리 × 1.2) /
      *  그리기(화소 × 27바이트 + 인코더) + 소리
      */
     private fun needBytes(ctx: Context, opt: Options, level: Level, songSec: Double, newSong: Boolean, genre: String?): Long {
-        val sessions = runCatching { Uploads.sessions(ctx) }.getOrDefault(emptyList())
+        val sessions = runCatching { Sessions.all(ctx) }.getOrDefault(emptyList())
         val csv = level.recs.maxOfOrNull { GaitReader.csvBytes(ctx, it, sessions) } ?: 0L
         val pcm = (songSec * SongAudio.RATE * 4).toLong()
         val px = opt.width.toLong() * opt.height
         val gait = (csv * 1.6).toLong()
-        val song = if (newSong) pcm * 3 + (if (genre == "pungak" || genre == "random") 64L shl 20 else 16L shl 20) else (pcm * 1.2).toLong()
+        val song = if (newSong) pcm * 3 + (16L shl 20) else (pcm * 1.2).toLong()
         val draw = px * 27 + (12L shl 20) + pcm
         return (24L shl 20) + maxOf(gait, song, draw)
     }
@@ -267,7 +267,7 @@ object VideoMaker {
             val job = PhoneMaker.varyPop(listOf(Period.Job(0, "video_${p.date}", unit, PhoneMaker.songSeed(Period.unitSeed(unit), salt, 0), genre, NEW_SONG_SEC,
                 "${unit.title} 영상")), java.util.Random(salt)).first().first
             val song = Period.compose(job)
-            val full = SoundTest.renderPcm(ctx, genre, song.midi, song.ng)
+            val full = SongRenderer.renderPcm(ctx, genre, song.midi, song.ng)
             pcm = if (full.size / 2 > MAX_SONG_SEC * SongAudio.RATE) full.copyOf((MAX_SONG_SEC * SongAudio.RATE).toInt() * 2) else full
             bpm = song.bpm.toDouble()
             prefs(ctx).edit().putFloat("song_sec_$genre", ((System.currentTimeMillis() - t0) / 1000.0).toFloat()).apply()

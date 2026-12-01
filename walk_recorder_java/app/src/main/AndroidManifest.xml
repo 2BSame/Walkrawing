@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- GPS. 포그라운드 서비스(type=location)가 화면 꺼진 뒤에도 위치를 받는다. 백그라운드 위치 권한은 필요 없다. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- 폰 만보기(TYPE_STEP_COUNTER). 안드로이드 10+ 런타임 권한 -->
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <!-- 설치 때 자동 허용. 200Hz 넘는 센서와 health 포그라운드 서비스 타입의 조건 -->
+    <uses-permission
+        android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS"
+        tools:ignore="HighSamplingRate" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
+    <!-- 화면이 꺼져도 CPU를 깨워 둔다(센서 값이 버려지지 않게) -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Walkrawing 화면: 같은 와이파이의 PC 서버(곡 만들기·보관함)와 통신, 곡을 백그라운드에서 재생 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- 곡 만들기 진행 알림(WorkService) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+
+    <uses-feature android:name="android.hardware.sensor.accelerometer" android:required="true" />
+    <uses-feature android:name="android.hardware.sensor.stepcounter" android:required="false" />
+    <uses-feature android:name="android.hardware.sensor.gyroscope" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+
+    <application
+        android:largeHeap="true"
+        android:allowBackup="false"
+        android:icon="@drawable/ic_launcher"
+        android:label="@string/walkrawing_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.WalkRecorder"
+        android:usesCleartextTraffic="true">
+        <!-- usesCleartextTraffic: PC 서버는 집 와이파이 안의 http(https 아님)라서 필요하다 -->
+
+        <!-- 앱 첫 화면: 홈·만들기·보관함·작업창·설정(app 패키지) -->
+        <activity
+            android:name=".app.AppActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.Walkrawing">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- 걸음 기록(측정) 화면: 만들기 > 걸음 기록 > 기록하기 -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:launchMode="singleTop" />
+
+        <!-- 앨범표지 고르기: PC 서버의 표지 편집기를 앱 안에서 연다 -->
+        <activity
+            android:name=".app.CoverActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Walkrawing" />
+
+        <!-- 만든 걸음 영상 재생 -->
+        <activity
+            android:name=".app.VideoPlayerActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Walkrawing" />
+
+        <!-- 보관함 > 3D 작품: 손가락으로 돌려 보기 -->
+        <activity
+            android:name=".app.Sculpture3DActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Walkrawing" />
+
+        <!-- 곡 만들기 진행 알림(앱을 내려도 진행을 보고, 만들기가 멈추지 않게) -->
+        <service
+            android:name=".app.WorkService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <service
+            android:name=".app.PlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <service
+            android:name=".RecordingService"
+            android:exported="false"
+            android:foregroundServiceType="location|health" />
+
+        <!-- 기록 zip을 공유 시트(카카오톡, 드라이브, Quick Share 등)로 보낼 때 쓴다 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+</manifest>

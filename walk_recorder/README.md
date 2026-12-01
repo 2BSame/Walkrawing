@@ -1,39 +1,75 @@
-# walk_recorder: Walkrawing 안드로이드 앱 (걸음 기록 + 곡 만들기)
+# walk_recorder: Walkrawing 안드로이드 앱
 
-> **2026-11-24: 앱 이름이 Walkrawing이 되었다.** 앱을 열면 홈 · 만들기 · 보관함 · 작업창 · 설정이 나온다(`app/src/main/java/com/walkrawing/recorder/app/`).
-> 아래의 걸음 기록(측정) 기능은 **만들기 > 걸음 기록 > 걸음 재기**에서 그대로 쓴다(`MainActivity`, `RecordingService`).
-> 1단계라서 **곡은 PC가 만든다**(파이썬 작곡 엔진). 작곡 엔진을 Kotlin으로 옮기는 것은 다음 단계다.
+폰 하나로 걸음을 기록하고, 그 기록으로 곡·앨범 표지·3D 영상을 만든다. 앱 코드는 모두 Kotlin이고(소리 라이브러리를 잇는 C 파일 하나 제외), 파이썬은 쓰지 않는다.
 
-## Walkrawing 앱 (app 패키지)
+## 폴더 안내 (Kotlin 코드)
 
-| 화면 | 하는 일 |
+```
+walk_recorder/
+├─ app/src/main/
+│  ├─ java/com/walkrawing/
+│  │  ├─ engine/          작곡·분석·믹스·3D 엔진 (화면 없음, PC 시험에서도 그대로 돈다)
+│  │  └─ recorder/
+│  │     ├─ *.kt          걸음 측정: 기록 화면(MainActivity), 기록 서비스(RecordingService), 자동 기록
+│  │     ├─ core/         측정 저장: CSV 쓰기, 기록 폴더 관리
+│  │     └─ app/          앱 화면: 홈·만들기·보관함·통계·설정, 곡 만들기, 영상, 재생
+│  ├─ cpp/                C: FluidSynth 연주, MP3(LAME), Ogg 읽기 → Kotlin에서 부른다(NativeAudio)
+│  ├─ assets/             사운드폰트·국악 녹음(빌드 전에 만듦, git에 없음), 표지 편집기(빌드 때 복사)
+│  └─ AndroidManifest.xml
+├─ app/src/test/          시험(PC에서 돈다): 파이썬 엔진과 결과 비교, 믹스, 백업, 3D, 긴 하루 메모리
+├─ tools/                 개발 도구(파이썬): 소리 파일 만들기, 시험 정답 만들기, 3D 영상 확인
+└─ keystore/              앱 서명 키(git에 없음, 따로 백업)
+```
+
+### engine/ (약 9,600줄)
+
+| 하는 일 | 파일 |
 | --- | --- |
-| 홈 | 곡 만들기·걸음 재기 바로 가기, 만드는 중, 최근 앨범, 나만의 보관함, 폰의 걸음 기록 |
-| 만들기 | [곡 만들기] 하루·주간·월간 카드 → 곡 만들기(PC가 만들고 끝나면 알림) / [걸음 기록] 걸음 재기, 폰 기록을 PC로 올리기(자동 올리기 켜면 기록이 끝난 뒤 앱을 열 때 올라감), PC의 기록과 점검 결과 |
-| 보관함 | [앨범] 앨범 카드 → 앨범 화면(전체 재생, 폰에 받기, 표지 고르기, 앨범 삭제, 곡 ⋯ → 재생·나만의 보관함으로(옮기기/앨범에도 남기기)·곡 삭제) / [나만의 보관함] 모음집(전체 재생, 이름 바꾸기, 삭제, 곡 빼기) |
-| 작업창 | 만드는 중인 앨범 진행 막대, 표지를 아직 안 고른 앨범 → 표지 고르기(PC의 표지 편집기를 앱 안 웹 화면으로) |
-| 설정 | PC 연결(같은 와이파이에서 찾기 + 연결 코드), 동시에 만들 곡 수, 가짜 기록 보기, 자동 올리기, 폰에 받은 곡 용량 |
+| 기록 읽기 · 걸음 감지 · 구간 나누기 | `Recording.kt`, `Analysis.kt`, `Signal.kt` |
+| 하루·주간·월간 묶기, 곡 하나 작곡 | `Period.kt` |
+| 작곡(팝·로파이·재즈) | `Composer.kt`, `Skeleton.kt`, `Harmony.kt`, `Theory.kt`, `MidiWriter.kt` |
+| 새 장르 5종(앰비언트·밤 시티팝·보사노바·DnB·풍악) | `NewGenres.kt` |
+| 소리 다듬기 | `Mixdown.kt`, `NgMix.kt`, `PopSynth.kt`, `Dsp.kt`, `GugakBank.kt`, `MidiReader.kt`, `NativeAudio.kt` |
+| 난수(numpy PCG64와 같음) | `NpRandom.kt` |
+| 3D 작품·영상 | `Walk3D.kt`, `ArtScene.kt`, `ArtRender.kt`, `ArtCamera.kt`, `ArtMotion.kt`, `ArtInfo.kt`, `ArtTimeline.kt`, `GaitClips.kt`, `VideoPlan.kt` |
 
-- **듣기**: 아래 재생 막대와 알림(이전·재생/일시정지·다음)이 있다. 재생은 포그라운드 서비스(`PlaybackService`)라 화면을 꺼도 계속된다.
-- **폰에 받기**: 앨범의 곡과 표지를 `filesDir/offline/<앨범>/`에 받아 둔다. PC에 연결되지 않으면(산책 중) 받아 둔 앨범만 보관함에 나오고 그대로 재생된다.
-- **PC 연결**
-  - PC에서 `walkrawing_app\launch.py --lan`(또는 `server.py --lan`)으로 켠다.
-  - 폰의 설정 > PC 연결에서 '같은 와이파이에서 찾기'(5190 포트를 쓰는 PC를 찾음)를 누르거나 주소를 직접 적는다.
-  - PC 앱의 설정 > 폰 연결 코드(6자리)를 적고 '연결'을 누른다.
-  - 코드는 요청마다 `X-Walkrawing-Code` 헤더로 보낸다. 서버는 코드 없는 다른 기기를 막고, 틀린 코드 10번이면 그 기기를 10분 동안 막는다.
+### recorder/app/ (앱 화면, 약 4,500줄)
 
-| 파일 (`app/` 패키지) | 내용 |
+| 하는 일 | 파일 |
 | --- | --- |
-| `AppActivity.kt` | 아래 탭, 화면 쌓기(뒤로 가기), 재생 막대, 2~10초마다 PC에서 앨범 목록 받기. `Screen`(화면 하나)의 틀 |
-| `HomeScreen.kt` · `MakeScreen.kt` · `LibraryScreens.kt`(보관함·앨범·모음집·작업창) · `SettingsScreen.kt` | 화면들(XML 없이 코드로 그림) |
-| `Pc.kt` | PC 서버 주소·연결 코드 저장, HTTP, 같은 와이파이에서 PC 찾기 |
-| `Models.kt` · `Library.kt` | 서버 JSON → 앨범·곡·모음집, 보관함 상태(연결 안 되면 폰에 받은 것), 폰에 받기(`Offline`) |
-| `Actions.kt` · `Cards.kt` · `Ui.kt` | 곡·앨범·모음집 지우기, 나만의 보관함으로, 카드·⋯ 메뉴, 색·버튼·표지 그림 불러오기 |
-| `Player.kt` | 재생 목록 + `PlaybackService`(소리·알림) |
-| `Uploads.kt` | 폰 기록을 zip으로 묶어 PC로 올리기(`POST /api/recordings`), 자동 올리기 |
-| `CoverActivity.kt` | 표지 고르기: `<PC>/?code=…&embed=1#cover/<앨범>`을 웹 화면으로 열고, 확정하면 닫힘 |
+| 앱 뼈대: 아래 탭 4개, 설정 서랍, 재생 막대, 새로고침 | `AppActivity.kt` |
+| 홈 · 만들기 · 보관함 · 통계 · 설정 | `HomeScreen.kt`, `MakeScreen.kt`, `LibraryScreens.kt`, `StatsScreen.kt`, `SettingsScreen.kt` |
+| 앨범 만들기(한 곡씩 저장, 덮어쓰기) | `PhoneMaker.kt` |
+| 곡 소리 만들기(연주 → 믹스 → MP3) | `SongRenderer.kt` |
+| 진행 알림 · 진행 단계 · 오류 코드 | `WorkService.kt`, `Step.kt` |
+| 기록·곡 고르기(날짜별·앨범별) | `RecordPicker.kt` |
+| 영상 · 3D 작품 | `VideoPart.kt`, `VideoMaker.kt`, `Works3D.kt`, `Sculpture3DActivity.kt`, `GaitReader.kt`, `SongAudio.kt`, `VideoPlayerActivity.kt` |
+| 보관함 데이터 · 나만의 보관함 · 걸음 기록 목록 | `Library.kt`(Offline), `LocalMine.kt`, `Sessions.kt`, `Models.kt`, `Examples.kt` |
+| 재생 · 지금 재생 화면 | `Player.kt`, `NowPlaying.kt` |
+| 표지 편집기(앱 안 웹 화면) | `CoverActivity.kt` |
+| 기록 백업(내보내기·가져오기) | `Backup.kt` |
+| 보관함 일(삭제·담기) · 카드 · 화면 도구 | `Actions.kt`, `Cards.kt`, `Ui.kt`, `AutoRecordUi.kt` |
 
-APK: `.\gradlew.bat assembleDebug` → `app\build\outputs\apk\debug\app-debug.apk` (설치는 아래 '빌드와 설치'와 같다).
+### recorder/ (걸음 측정, 약 1,900줄)
+
+| 하는 일 | 파일 |
+| --- | --- |
+| 센서 기록 + 자동 걸음 기록(시작·연장·멈춤) | `RecordingService.kt` |
+| 기록 화면(걸음 재기) | `MainActivity.kt` |
+| 설정값 · 상태 · 자동 기록 켜기 | `RecorderConfig.kt`, `RecorderStatus.kt`, `AutoRecord.kt` |
+| CSV 저장 · 기록 폴더 | `core/` |
+
+기능과 동작 원리는 `docs/`의 PDF(기능 정리, 작동 원리)에 있다.
+
+## 빌드
+
+```
+cd walk_recorder
+$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+.\gradlew.bat testDebugUnitTest assembleDebug --offline
+```
+
+APK: `app\build\outputs\apk\debug\app-debug.apk`. 처음 빌드하는 PC는 `tools\fetch_native.py`(C 라이브러리)와 `tools\make_sound_assets.py`(소리 파일)를 먼저 돌리고, `keystore\`를 복사해 둔다.
 
 ---
 

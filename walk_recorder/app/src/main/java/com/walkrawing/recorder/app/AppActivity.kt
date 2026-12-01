@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
  * 설정은 탭이 아니라 홈 오른쪽 위 톱니바퀴 → 오른쪽에서 나오는 서랍(화면의 8/10)이다(2026-11-25 사용자 지시).
  *
  * 화면(Screen) 하나 = 코드로 만든 View. 탭마다 화면 쌓기(stack)가 있어서, 앨범을 열면 그 탭 위에 쌓이고
- * 뒤로 가기를 누르면 빠진다. 2초(만드는 중)~10초마다 PC에서 앨범 목록을 새로 받는다.
+ * 뒤로 가기를 누르면 빠진다. 몇 초마다 폰의 앨범 목록과 걸음 기록을 다시 읽는다.
  */
 class AppActivity : AppCompatActivity() {
     val scope = MainScope()
@@ -65,7 +65,6 @@ class AppActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Pc.init(this)
         content = FrameLayout(this)
         bar = buildBar()
         nav = buildNav()
@@ -102,7 +101,7 @@ class AppActivity : AppCompatActivity() {
         Library.listen(onLibrary)
         val start = intent?.getStringExtra("tab")
         select(start?.takeIf { it in tabs.map { t -> t.first } } ?: "home")
-        if (start == "settings" || (PC_FEATURES && !Pc.configured)) content.post { openSettings() }
+        if (start == "settings") content.post { openSettings() }
         renderBar()
     }
 
@@ -120,7 +119,6 @@ class AppActivity : AppCompatActivity() {
                 if (lastRecordsKey != null && k != lastRecordsKey) redraw()
                 lastRecordsKey = k
                 Library.refresh(this@AppActivity)
-                Uploads.autoUpload(this@AppActivity, scope)
                 delay(if (Library.makingCount > 0) 2_000 else 10_000)
             }
         }
@@ -168,7 +166,6 @@ class AppActivity : AppCompatActivity() {
         "make" -> MakeScreen(this)
         "library" -> LibraryScreen(this)
         "stats" -> StatsScreen(this)
-        "work" -> WorkScreen(this)
         else -> HomeScreen(this)
     }
 
@@ -366,7 +363,7 @@ class AppActivity : AppCompatActivity() {
 
 /**
  * 화면 하나. build()로 View를 만든다.
- *  - onShown(): 화면을 열 때 한 번(자기 데이터를 PC에서 받고 다 받으면 act.redrawIf(this))
+ *  - onShown(): 화면을 열 때 한 번(자기 데이터를 읽고 다 읽으면 act.redrawIf(this))
  *  - signature(): 보관함 데이터 중 이 화면이 그리는 부분. 새로 받은 데이터에서 이것이 바뀌었을 때만 다시 그린다
  *  - onPlayer(): 재생 중인 곡·상태가 바뀔 때(0.5초마다 불릴 수 있으므로 가볍게)
  */

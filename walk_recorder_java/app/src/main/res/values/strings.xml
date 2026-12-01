@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">걸음 기록</string>
+    <!-- 앱 아이콘 이름(앱 전체). 걸음 기록 화면 제목은 app_name -->
+    <string name="walkrawing_name">Walkrawing</string>
+    <string name="start">기록 시작</string>
+    <string name="mark">표시</string>
+    <string name="stop">정지</string>
+    <string name="battery_request">배터리 최적화 끄기 (권장)</string>
+    <string name="battery_ok">배터리 최적화 꺼짐 · 앱 정보 열기</string>
+    <string name="sessions_title">기록 목록 (누르면 zip으로 보내기)</string>
+    <string name="share_title">걸음 기록 보내기</string>
+
+    <string name="channel_name">걸음 기록 중</string>
+    <string name="notif_preparing">기록 준비 중</string>
+    <string name="notif_recording">걸음 기록 중</string>
+    <string name="notif_steps">폰 걸음 %1$d</string>
+    <string name="notif_gaps">끊김 %1$d번</string>
+
+    <string name="status_recording">기록 중: %1$s</string>
+    <string name="status_idle">기록하지 않는 중</string>
+    <string name="status_hint">기록 시작을 누른 뒤 화면을 꺼도 됩니다. 알림의 표시 버튼으로 100m 시작·끝 같은 지점을 남길 수 있습니다.</string>
+    <string name="last_result">마지막 기록 %1$s 저장 (%2$s, 가속도 %3$d행, 1초 넘는 끊김 %4$d번)</string>
+
+    <string name="perm_location">위치</string>
+    <string name="perm_activity">신체 활동(폰 만보기)</string>
+    <string name="perm_notifications">알림</string>
+    <string name="toast_denied">허용 안 됨: %1$s. 그 센서 없이 기록합니다.</string>
+    <string name="toast_stop_first">기록 중인 세션은 정지한 뒤 보내세요.</string>
+    <string name="toast_zipping">압축하는 중…</string>
+    <string name="toast_zip_failed">압축 실패: %1$s</string>
+
+    <string name="warn_no_accelerometer">가속도 센서를 쓸 수 없습니다. 걸음을 감지할 수 없습니다.</string>
+    <string name="warn_no_step_permission">신체 활동 권한이 없어 폰 만보기를 기록하지 않습니다.</string>
+    <string name="warn_no_step_sensor">이 폰에는 만보기 센서가 없습니다.</string>
+    <string name="warn_no_sensor">이 폰에서는 %1$s 센서를 쓸 수 없어 빼고 기록합니다.</string>
+    <string name="sensor_linear_acc">중력 제외 가속도</string>
+    <string name="sensor_gyroscope">자이로</string>
+    <string name="sensor_orientation">방향(회전 벡터)</string>
+    <string name="warn_no_location">위치 권한이 없어 GPS 없이 기록합니다(지도·거리·모퉁이 빠짐).</string>
+    <string name="warn_coarse_location">대략적인 위치만 허용되어 GPS 정확도가 낮습니다.</string>
+    <string name="warn_location_off">폰의 위치(GPS)가 꺼져 있습니다. 빠른 설정에서 켜세요.</string>
+
+    <string name="error_foreground">포그라운드 서비스를 시작하지 못했습니다. 권한을 확인하세요.</string>
+    <string name="error_start">기록을 시작하지 못했습니다: %1$s</string>
+    <string name="error_write">파일 쓰기 실패(저장 공간 확인): %1$s</string>
+</resources>

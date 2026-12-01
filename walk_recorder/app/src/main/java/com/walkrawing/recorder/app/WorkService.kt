@@ -38,7 +38,7 @@ class WorkService : Service() {
         private const val STOP = "walkrawing.work.stop"
 
         @Volatile private var title = ""          // "11/26 하루"
-        @Volatile private var song = ""           // "07:00 걸음 · 풍악"
+        @Volatile private var song = ""           // "07:00 걸음 · 재즈"
         @Volatile private var phrase = ""         // "악기를 조율하고 연주하고 있습니다"
         @Volatile private var eta = ""            // "곡 3/10 · 약 4분 남음"
         @Volatile private var done = 0

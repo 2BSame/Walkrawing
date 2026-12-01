@@ -21,14 +21,13 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import java.io.File
-import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 화면 만들기 도구(XML 대신 코드로 만든다). 색은 PC 앱(web/app.css)과 같다.
+ * 화면 만들기 도구(XML 대신 코드로 만든다). 색은 C에 모아 둔다.
  * 예: vbox(ctx) { add(text(ctx, "제목", 20f, bold = true)) }
  */
 object C {
@@ -129,14 +128,10 @@ class CoverView(ctx: Context) : FrameLayout(ctx) {
     }
 }
 
-/** 표지 그림 불러오기: 메모리 → 폰 캐시 → (폰에 받은 파일) → PC 서버 순서 */
+/** 표지 그림 불러오기: 메모리에 있으면 그것, 없으면 폰의 그림 파일을 읽는다 */
 object Images {
     private val mem = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
-    }
-    private fun cacheFile(ctx: Context, path: String): File {
-        val h = MessageDigest.getInstance("MD5").digest(path.toByteArray()).joinToString("") { "%02x".format(it) }
-        return File(ctx.cacheDir, "covers/$h.img")
     }
     fun load(ctx: Context, scope: CoroutineScope, serverPath: String, local: File?, done: (Bitmap?) -> Unit) {
         val key = local?.path ?: serverPath
@@ -144,7 +139,7 @@ object Images {
         scope.launch {
             val bmp = withContext(Dispatchers.IO) {
                 runCatching {
-                    val f = local ?: cacheFile(ctx, serverPath).also { if (!it.isFile) Pc.download(serverPath, it) }
+                    val f = local ?: return@runCatching null          // 표지 그림은 모두 폰 안의 파일
                     BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = 2 })
                 }.getOrNull()
             }

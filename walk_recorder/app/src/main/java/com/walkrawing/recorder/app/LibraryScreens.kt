@@ -13,21 +13,20 @@ class LibraryScreen(act: AppActivity) : Screen(act) {
     override fun build(): View = page("보관함") {
         val tab = sub ?: "albums"
         add(segment(act, listOf("albums" to "앨범", "mine" to "나만의 보관함", "works" to "3D 작품"), tab) { sub = it; act.redraw() })
-        connectionBanner(act)?.let { add(it) }
         if (tab == "works") Works3D.into(act, this)                 // 3D 작품만 돌려 보기(2026-11-25)
         else if (tab == "mine") {
-            add(hint(act, "앨범의 곡을 골라 담아 두는 나만의 모음집입니다. 곡 파일을 따로 복사해 두므로 원래 앨범을 지워도 남습니다."))
+            add(hint(act, "앨범의 곡을 골라 담아 두는 나만의 보관함입니다. 곡 파일을 따로 복사해 두므로 원래 앨범을 지워도 남습니다."))
             val newCard = vbox(act, gapDp = 4) {
                 add(text(act, "＋", 40f, C.MUTED).apply {
                     gravity = Gravity.CENTER
                     background = round(C.BG, 8f, act, C.LINE)
                 }, -1, act.dp(150))
-                add(text(act, "새 모음집", 14f, bold = true))
-                setOnClickListener { if (Library.online || !PC_FEATURES) Actions.newMine(act) else act.toast("PC에 연결되어야 만들 수 있습니다.") }
+                add(text(act, "새 보관함", 14f, bold = true))
+                setOnClickListener { Actions.newMine(act) }
             }
             add(grid(act, Library.mine.map { mineCard(act, it) } + newCard))
         } else {
-            if (Library.albums.isEmpty()) add(hint(act, if (Library.online || !PC_FEATURES) "아직 만든 앨범이 없습니다. '만들기'에서 시작하세요." else "폰에 받은 앨범이 없습니다."))
+            if (Library.albums.isEmpty()) add(hint(act, "아직 만든 앨범이 없습니다. '만들기'에서 시작하세요."))
             add(grid(act, Library.albums.map { albumCard(act, it) }))
         }
     }
@@ -77,14 +76,10 @@ class AlbumScreen(act: AppActivity, private val id: String) : Screen(act) {
             add(hbox(act, 8) {
                 add(button(act, "▶ 전체 재생", primary = true) { Player.play(act, a.doneTracks.map { Player.songOf(act, a, it) }); act.openNowPlaying() }
                     .apply { isEnabled = a.doneTracks.isNotEmpty() }, 0, -2, 1f)
-                if (PC_FEATURES && !a.id.startsWith("phone_")) add(button(act, if (Offline.has(act, a.id)) "폰에 있음" else "폰에 받기") {
-                    if (Offline.has(act, a.id)) Actions.removeOffline(act, a) else Actions.download(act, a)
-                }, 0, -2, 1f)
             })
             add(hbox(act, 8) {
-                val phone = a.id.startsWith("phone_")
-                add(button(act, "표지 고르기") { CoverActivity.open(act, a.id) }.apply { isEnabled = Library.online || phone }, 0, -2, 1f)
-                add(button(act, "앨범 삭제", danger = true) { Actions.deleteAlbum(act, a) }.apply { isEnabled = (Library.online || phone) && !a.making }, 0, -2, 1f)
+                add(button(act, "표지 고르기") { CoverActivity.open(act, a.id) }, 0, -2, 1f)
+                add(button(act, "앨범 삭제", danger = true) { Actions.deleteAlbum(act, a) }.apply { isEnabled = !a.making }, 0, -2, 1f)
             })
             if (a.tracks.isEmpty() && !a.making) add(hint(act, "곡이 없습니다(모두 지웠거나 옮겼습니다)."))
             val done = a.doneTracks
@@ -146,7 +141,7 @@ class MineScreen(act: AppActivity, private val id: String) : Screen(act) {
         return vbox(act, padDp = 18, gapDp = 12) {
             add(backLink(act, "나만의 보관함"))
             val cover = CoverView(act)
-            cover.show(act.scope, c.id, c.name, c.coverPath, if (PC_FEATURES) null else LocalMine.coverFile(act, c.id))
+            cover.show(act.scope, c.id, c.name, c.coverPath, LocalMine.coverFile(act, c.id))
             add(hbox(act) { add(cover, act.dp(200), act.dp(200)); gravity = Gravity.CENTER })
             add(text(act, "나만의 보관함", 13f, C.ACCENT2, bold = true))
             add(text(act, c.name, 26f, bold = true))
@@ -167,34 +162,6 @@ class MineScreen(act: AppActivity, private val id: String) : Screen(act) {
                     ) }))
             }
         }
-    }
-}
-
-/** 작업창: 만드는 중인 앨범 + 표지를 아직 안 고른 앨범(표지 고르기) */
-class WorkScreen(act: AppActivity) : Screen(act) {
-    override fun signature() = sigAlbums()
-
-    override fun build(): View = page("작업창") {
-        connectionBanner(act)?.let { add(it) }
-        val making = Library.albums.filter { it.making }
-        val noCover = Library.albums.filter { !it.making && it.status != "failed" && it.cover.isBlank() }.take(6)
-        if (making.isEmpty() && noCover.isEmpty()) add(hint(act, "지금 하는 작업이 없습니다. '만들기'에서 곡을 만들면 여기서 진행 상황을 보고 표지를 고릅니다."))
-        if (making.isNotEmpty()) {
-            add(section(act, "만드는 중"))
-            making.forEach { a ->
-                add(jobCard(act, a))
-                add(button(act, if (a.cover.isBlank()) "표지 고르기" else "표지 다시 고르기", primary = a.cover.isBlank()) { CoverActivity.open(act, a.id) })
-            }
-        }
-        if (noCover.isNotEmpty()) {
-            add(section(act, "표지를 아직 고르지 않은 앨범"))
-            noCover.forEach { a ->
-                add(jobCard(act, a))
-                add(button(act, "표지 고르기", primary = true) { CoverActivity.open(act, a.id) })
-            }
-        }
-        add(hint(act, if (PC_FEATURES) "표지 고르기는 걸음 기록으로 그린 그림을 고르는 표지 편집기를 앱 안에서 엽니다(PC 앨범은 PC 서버 화면, 폰에서 만든 앨범은 앱에 든 편집기)."
-            else "표지 고르기는 걸음 기록으로 그린 그림을 고르는 표지 편집기를 앱 안에서 엽니다."))
     }
 }
 

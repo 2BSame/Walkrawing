@@ -7,7 +7,7 @@ import android.widget.PopupMenu
 
 /** 여러 화면이 같이 쓰는 카드: 앨범 · 모음집 · 만드는 중 · 2칸 격자 · ⋯ 메뉴 */
 
-fun sigAlbums() = Library.online.toString() + Library.albums.joinToString("|") { "${it.id}:${it.status}:${it.done}:${it.cover}:${it.tracks.size}:${it.title}" }
+fun sigAlbums() = Library.albums.joinToString("|") { "${it.id}:${it.status}:${it.done}:${it.cover}:${it.tracks.size}:${it.title}" }
 fun sigMine() = Library.mine.joinToString("|") { "${it.id}:${it.name}:${it.songs.size}" }
 
 /** ⋯ 메뉴: items = (글, 할 일). 글 앞에 "!"를 붙이면 꺼진 항목 */
@@ -41,7 +41,7 @@ fun albumCard(act: AppActivity, a: Album, widthDp: Int? = null): View = vbox(act
 
 fun mineCard(act: AppActivity, c: Mine, widthDp: Int? = null): View = vbox(act, gapDp = 4) {
     val cover = CoverView(act)
-    cover.show(act.scope, c.id, c.name, c.coverPath, if (PC_FEATURES) null else LocalMine.coverFile(act, c.id))
+    cover.show(act.scope, c.id, c.name, c.coverPath, LocalMine.coverFile(act, c.id))
     add(cover)
     add(hbox(act) {
         add(text(act, c.name, 14f, bold = true, lines = 1), 0, -2, 1f)
@@ -64,21 +64,6 @@ fun grid(act: AppActivity, views: List<View>): View = vbox(act, gapDp = 18) {
 
 /** 가로로 흘러가는 줄(홈) */
 fun row(act: AppActivity, views: List<View>): View = hscroll(act, hbox(act, 14) { views.forEach { addView(it) } })
-
-fun jobCard(act: AppActivity, a: Album): View = hbox(act, 12) {
-    background = round(C.PANEL, 12f, act, C.LINE)
-    setPadding(act.dp(10), act.dp(10), act.dp(10), act.dp(10))
-    val cover = CoverView(act)
-    cover.show(act.scope, a.id, "", a.coverPath)
-    add(cover, act.dp(56), act.dp(56))
-    add(vbox(act, gapDp = 3) {
-        add(text(act, a.title, 15f, bold = true, lines = 1))
-        add(text(act, "${SCOPES[a.scope] ?: ""} 앨범 · ${if (a.cover.isBlank()) "표지 아직" else "표지 확정"}", 12f, C.MUTED))
-        add(progress(act, a.done, a.total, !a.making))
-        add(text(act, a.progressText, 12f, C.MUTED))
-    }, 0, -2, 1f)
-    setOnClickListener { act.push(AlbumScreen(act, a.id)) }
-}
 
 fun section(act: AppActivity, title: String, more: String? = null, onMore: (() -> Unit)? = null): View = hbox(act) {
     add(text(act, title, 19f, bold = true), 0, -2, 1f)

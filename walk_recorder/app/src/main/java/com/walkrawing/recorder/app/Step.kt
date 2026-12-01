@@ -20,7 +20,7 @@ object Step {
     @Volatile var song = 0; private set
     @Volatile var songs = 0; private set
     @Volatile var songStartSec = 0L; private set
-    /** 지금 만드는 곡 이름·장르("07:00 걸음 · 풍악"). PhoneMaker가 곡마다 정한다(2026-11-30: 어느 곡을 만드는 중인지 보이게) */
+    /** 지금 만드는 곡 이름·장르("07:00 걸음 · 재즈"). PhoneMaker가 곡마다 정한다(2026-11-30: 어느 곡을 만드는 중인지 보이게) */
     @Volatile var songLabel = ""
 
     private fun f(ctx: Context) = File(ctx.filesDir, "last_step.txt")

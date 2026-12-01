@@ -1,0 +1,16 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
+*.iml
+captures/
+# 2-5 소리: 받은 파일·만든 파일(tools/fetch_native.py, tools/make_sound_assets.py)
+app/src/main/jniLibs/
+app/src/main/cpp/third_party/
+app/src/main/assets/sound/
+.cxx/
+app/.cxx/
+
+# 앱 서명 키(따로 백업해 둘 것, git에는 올리지 않는다)
+keystore/

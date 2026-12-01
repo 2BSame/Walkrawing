@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 안드로이드 15+는 화면이 상태 표시줄 아래까지 그려진다. 여백은 MainActivity에서 인셋으로 준다. -->
+    <style name="Theme.WalkRecorder" parent="Theme.AppCompat.DayNight.NoActionBar" />
+
+    <!-- Walkrawing 화면(app 패키지): PC 앱과 같은 어두운 색 -->
+    <style name="Theme.Walkrawing" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorPrimary">#FF0F0F0F</item>
+        <item name="colorPrimaryDark">#FF0F0F0F</item>
+        <item name="colorAccent">#FFFF3D6E</item>
+        <item name="android:windowBackground">#FF0F0F0F</item>
+        <item name="android:textColorPrimary">#FFF1F1F1</item>
+        <item name="android:textColorSecondary">#FFA8A8A8</item>
+    </style>
+</resources>

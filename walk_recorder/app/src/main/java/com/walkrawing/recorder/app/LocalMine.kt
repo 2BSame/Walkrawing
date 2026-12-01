@@ -9,7 +9,7 @@ import org.json.JSONObject
 
 /**
  * 나만의 보관함(폰, 2026-11-24 사용자 지시): 사용자가 이름을 지은 모음집에 앨범의 곡 하나를 따로 담는다.
- * filesDir/mine/<id>/mine.json(PC 보관함과 같은 모양) + 곡 파일·표지를 복사해 두어 원래 앨범을 지워도 남는다.
+ * filesDir/mine/<id>/mine.json + 곡 파일·표지를 복사해 두어 원래 앨범을 지워도 남는다.
  */
 object LocalMine {
     private fun root(ctx: Context) = File(ctx.filesDir, "mine")

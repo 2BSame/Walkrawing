@@ -265,7 +265,7 @@ object Period {
     class Composed(val midi: ByteArray, val ng: NewGenres.NgSong?, val bpm: Int, val bpmPeak: Int, val key: String,
                    val form: String, val progression: String, val seconds: Double, val notes: Int)
 
-    /** 곡 하나 작곡(works.run_job의 작곡 부분). 소리 만들기는 SoundTest/Mixdown 경로 */
+    /** 곡 하나 작곡(works.run_job의 작곡 부분). 소리 만들기는 SongRenderer/Mixdown 경로 */
     fun compose(job: Job): Composed {
         val (seg, steps, day) = composerInput(mergeSegments(job.unit))            // 긴 하루도 목표 길이 안에(MAX_SEGMENTS)
         val seed = job.seed

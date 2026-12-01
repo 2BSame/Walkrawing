@@ -27,37 +27,15 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
 /**
- * 앨범표지 고르기. PC 앨범은 PC 서버의 표지 편집기 화면을 앱 안에서 열고, 폰에서 만든 앨범(phone_*)은 앱에 든 표지 편집기를 오프라인으로 연다(openLocal).
- * 주소: <PC>/?code=<연결 코드>&embed=1#cover/<앨범 id> → PC 앱의 작업창 표지 편집만 보인다.
+ * 앨범표지 고르기: 앱에 든 표지 편집기(assets/cover_studio)를 오프라인으로 연다(openLocal).
  * '이 표지로 확정'을 누르면 웹 화면이 WalkrawingAndroid.coverDone(id)를 불러 이 화면을 닫는다.
  */
 class CoverActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Pc.init(this)
         val id = intent.getStringExtra("album") ?: return finish()
-        if (id.startsWith("phone_")) return openLocal(id)
-        val web = WebView(this)
-        web.settings.javaScriptEnabled = true
-        web.settings.domStorageEnabled = true         // 표지 편집기가 고른 것·기록을 저장한다(localStorage, IndexedDB)
-        web.webViewClient = WebViewClient()
-        web.addJavascriptInterface(object {
-            @JavascriptInterface
-            fun coverDone(albumId: String) = runOnUiThread {
-                Toast.makeText(this@CoverActivity, "표지를 저장했습니다.", Toast.LENGTH_SHORT).show()
-                finish()
-            }
-        }, "WalkrawingAndroid")
-        ViewCompat.setOnApplyWindowInsetsListener(web) { v, insets ->
-            val b = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            v.setPadding(b.left, b.top, b.right, b.bottom); insets
-        }
-        setContentView(web)
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() = finish()
-        })
-        web.loadUrl("${Pc.base}/?code=${Pc.code}&embed=1#cover/$id")
+        openLocal(id)
     }
 
     private val ORIGIN = "https://appassets.local"

@@ -19,7 +19,7 @@ object GaitReader {
 
     /** 기록의 원본 파일(폰 기록 = 세션 폴더, 예시 = zip). 없으면 null */
     fun file(ctx: Context, r: Period.Record, sessions: List<com.walkrawing.recorder.core.SessionInfo>? = null): File? =
-        Examples.fileForKey(ctx, r.source) ?: (sessions ?: Uploads.sessions(ctx)).firstOrNull { it.name == r.source }?.dir
+        Examples.fileForKey(ctx, r.source) ?: (sessions ?: Sessions.all(ctx)).firstOrNull { it.name == r.source }?.dir
 
     /** 걸음 조각을 뽑을 때 읽는 CSV(가속도·중력·위치·만보기)의 풀어진 크기(바이트). 메모리 예측에 쓴다. 모르면 0 */
     fun csvBytes(ctx: Context, r: Period.Record, sessions: List<com.walkrawing.recorder.core.SessionInfo>? = null): Long = runCatching {
@@ -31,7 +31,7 @@ object GaitReader {
     }.getOrDefault(0L)
 
     fun clips(ctx: Context, todays: List<Period.Record>, count: Int): List<ArtScene.Clip> = runCatching {
-        val sessions = Uploads.sessions(ctx)
+        val sessions = Sessions.all(ctx)
         val loaders = todays.filter { it.path.size >= 2 }.map { r ->
             ({ file(ctx, r, sessions)?.let { runCatching { RecordingReader.load(it) }.getOrNull() } }) to r.path
         }

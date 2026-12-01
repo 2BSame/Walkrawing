@@ -11,7 +11,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 영상: 하루 걸음을 3D 튜브로 그려 카메라가 따라가는 영상 + 그날의 곡. PC 없이 폰 안에서 만든다.
+ * 영상: 하루 걸음을 3D 튜브로 그려 카메라가 따라가는 영상 + 그날의 곡. 폰 안에서 만든다.
  * 걸음 기록의 GPS 경로가 필요하다(위치를 켜고 걸은 기록).
  * 2026-11-25 사용자 지시: 영상 탭을 없애고 만들기 탭 안의 '영상'으로 옮겼다. owner = 이 부분을 품은 화면(만들기).
  * 2026-11-25 3D 작품 영상: 화면은 정사각(1:1)·액자(4:5), 색(팔레트) 고르기, 3D 작품만 만들기(보관함 > 3D 작품), 영상마다 '3D 보기'.
@@ -33,7 +33,7 @@ class VideoPart(private val act: AppActivity, private val owner: Screen) {
     private var genre = 0
     private var busy: String? = null
     private var ratio = 0.0
-    private val genres = listOf("random" to "랜덤") + SoundTest.GENRES.map { it to genreName(it) }
+    private val genres = listOf("random" to "랜덤") + SongRenderer.GENRES.map { it to genreName(it) }
     // 예측(메모리·시간): 고른 것·설정이 바뀌면 백그라운드에서 다시 잰다
     private var estKey: String? = null
     private var est: VideoMaker.Estimate? = null

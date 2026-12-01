@@ -354,7 +354,6 @@ def check(path, music_dir=None, quiet=False):
         try:
             mc = music_compat(s.path, mdir)
             res["music"] = mc
-            # walkrawing_app/server.py run_check가 이 줄의 "[음악 호환] music/walkmusic으로 불러옴"을 찾는다. 글자를 바꾸면 그쪽도 고친다.
             say(f"[음악 호환] {mdir.name}/walkmusic으로 불러옴: 파일 {mc['files']}, 행 {mc['rows']}")
             for line in mc["info"]:
                 say("  [점검]", line)
@@ -377,7 +376,6 @@ def finish(res, say):
     for f in res["fail"]:
         say("[실패]", f)
     verdict = "실패" if res["fail"] else ("통과(주의 있음)" if res["warn"] else "통과")
-    # walkrawing_app/server.py run_check가 마지막 "[판정] ..." 줄을 판정으로 쓴다. 형식을 바꾸면 그쪽도 고친다.
     say(f"[판정] {verdict}")
     return res
 

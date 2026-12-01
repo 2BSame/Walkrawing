@@ -309,8 +309,9 @@ def main():
     np_, ni, ns = subset(SRC_SF2, dst, set(keep), sf3=True, quality=a.quality)
     print(f"[사운드폰트] 악기 {np_}개(요청 {len(keep)}), 악기 층 {ni}개, 샘플 {ns}개: "
           f"{os.path.getsize(SRC_SF2) / 1e6:.0f}MB → {os.path.getsize(dst) / 1e6:.1f}MB (SF3, Vorbis {a.quality})")
-    n, size = gugak_assets(os.path.join(OUT, "gugak"), a.quality)
-    print(f"[국악 녹음] 쓰는 음 {n}개 → {size / 1e6:.1f}MB (Ogg Vorbis {a.quality})")
+    # 국악 녹음은 만들지 않는다: 풍악을 앱에서 뺐다(2026-12-01 사용자 지시). 다시 넣으려면 아래 두 줄을 살린다
+    # n, size = gugak_assets(os.path.join(OUT, "gugak"), a.quality)
+    # print(f"[국악 녹음] 쓰는 음 {n}개 → {size / 1e6:.1f}MB (Ogg Vorbis {a.quality})")
     if a.check:
         import glob
         mids = sorted(glob.glob(os.path.join(ROOT, "walk_recorder", "app", "src", "test", "resources", "golden", "mid",

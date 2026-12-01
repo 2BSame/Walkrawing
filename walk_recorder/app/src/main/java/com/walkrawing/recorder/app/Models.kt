@@ -3,7 +3,7 @@ package com.walkrawing.recorder.app
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** PC 서버의 JSON(album.json, mine.json, /api/sources …)을 화면에서 쓰기 쉬운 모양으로. 원본은 raw에 둔다. */
+/** 앨범(album.json)·나만의 보관함(mine.json)을 화면에서 쓰기 쉬운 모양으로. 원본은 raw에 둔다. */
 
 val GENRE_NAME = linkedMapOf(
     "pop" to "pop", "lofi" to "lofi", "jazz" to "jazz", "ambient" to "앰비언트",
@@ -18,7 +18,7 @@ private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList
 /**
  * 곡 설명 한 줄(2026-11-25 사용자 지시: 조(단조·장조)는 빼고, 곡이 어떻게 흘러가는지 짧게).
  * 예: "피아노로 열고 기타 솔로 뒤 조를 올려 달리는 팝 · 131→136 BPM"
- * pop의 form은 폰에서 만든 곡이면 "록·애니송 · 피아노 먼저 · 스탭", PC에서 만든 곡이면 "rock" 같은 구성 이름이다.
+ * pop의 form은 폰에서 만든 곡이면 "록·애니송 · 피아노 먼저 · 스탭", 구성 이름("rock" 등)만 있을 수도 있다.
  */
 fun musicLine(genre: String, form: String, bpm: Int, peak: Int): String {
     val rising = peak - bpm >= 4
@@ -127,25 +127,6 @@ data class Mine(val id: String, val name: String, val created: String, val songs
     companion object {
         fun of(j: JSONObject) = Mine(j.str("id"), j.str("name"), j.str("created"), j.optJSONArray("songs").objects().map { MineSong.of(it) })
         fun list(a: JSONArray) = a.objects().map { of(it) }
-    }
-}
-
-/** 곡 만들기 카드: 하루·주간·월간 중 하나 */
-data class Source(val id: String, val title: String, val sub: String, val steps: Int, val minutes: Int, val demo: Boolean) {
-    companion object {
-        fun of(j: JSONObject) = Source(j.str("id"), j.str("title"), j.str("sub"), j.optInt("steps"), j.optInt("minutes"), j.optBoolean("demo"))
-        fun scopes(j: JSONObject) = SCOPES.keys.associateWith { k -> j.optJSONArray(k).objects().map { of(it) } }
-    }
-}
-
-/** PC에 올라간 걸음 기록(music/data)과 점검 판정 */
-data class PcRecording(val name: String, val start: String, val date: String, val steps: Int, val minutes: Double,
-                       val km: Double, val app: String, val verdict: String) {
-    companion object {
-        fun list(a: JSONArray) = a.objects().map {
-            PcRecording(it.str("name"), it.str("start"), it.str("date"), it.optInt("steps"), it.optDouble("minutes", 0.0),
-                it.optDouble("km", 0.0), it.str("app"), it.str("verdict"))
-        }
     }
 }
 
