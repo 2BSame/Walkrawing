@@ -1,5 +1,7 @@
 package com.walkrawing.recorder.app
 
+import android.graphics.drawable.GradientDrawable
+
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
@@ -65,9 +67,11 @@ fun grid(act: AppActivity, views: List<View>): View = vbox(act, gapDp = 18) {
 /** 가로로 흘러가는 줄(홈) */
 fun row(act: AppActivity, views: List<View>): View = hscroll(act, hbox(act, 14) { views.forEach { addView(it) } })
 
-fun section(act: AppActivity, title: String, more: String? = null, onMore: (() -> Unit)? = null): View = hbox(act) {
+/** 구역 제목: 앞에 금색 점 하나(걸음 하나) */
+fun section(act: AppActivity, title: String, more: String? = null, onMore: (() -> Unit)? = null): View = hbox(act, 8) {
+    add(View(act).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(C.ACCENT) } }, act.dp(8), act.dp(8))
     add(text(act, title, 19f, bold = true), 0, -2, 1f)
-    if (more != null) add(text(act, more, 14f, C.MUTED).apply { setOnClickListener { onMore?.invoke() } }, -2)
+    if (more != null) add(text(act, more, 14f, C.ACCENT2).apply { setOnClickListener { onMore?.invoke() } }, -2)
 }
 
 fun hint(act: AppActivity, s: String) = text(act, s, 13f, C.MUTED)

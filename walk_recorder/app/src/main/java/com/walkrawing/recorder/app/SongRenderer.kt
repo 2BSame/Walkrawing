@@ -23,7 +23,7 @@ object SongRenderer {
     val GENRES = listOf("pop", "lofi", "jazz", "ambient", "citypop", "bossa", "dnb")
 
     /** 앱에 든 사운드폰트를 파일로(FluidSynth는 파일 경로로 읽는다). 크기가 같으면 다시 쓰지 않는다 */
-    fun soundfont(ctx: Context): File = Examples.unpackAsset(ctx, "sound/walkrawing.sf3", File(ctx.filesDir, "sound/walkrawing.sf3"))
+    fun soundfont(ctx: Context): File = Starter.unpackAsset(ctx, "sound/walkrawing.sf3", File(ctx.filesDir, "sound/walkrawing.sf3"))
 
     /** MIDI(+새 장르 곡) → 장르별 마무리 → -1dBFS 16비트 PCM(스테레오 섞어 담음, 44.1kHz) */
     fun renderPcm(ctx: Context, genre: String, midi: ByteArray, ngSong: NewGenres.NgSong?): ShortArray {

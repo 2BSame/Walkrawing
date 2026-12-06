@@ -36,7 +36,7 @@ class LibraryScreen(act: AppActivity) : Screen(act) {
 fun trackRow(act: AppActivity, n: Int, title: String, line: String, seconds: Double, playing: Boolean, enabled: Boolean,
              onPlay: () -> Unit, menu: () -> List<Pair<String, () -> Unit>>): View = hbox(act, 10) {
     setPadding(act.dp(6), act.dp(10), 0, act.dp(10))
-    if (playing) background = round(android.graphics.Color.parseColor("#2A1A20"), 8f, act)
+    if (playing) background = round(C.PICKED, 8f, act)
     alpha = if (enabled) 1f else .5f
     add(text(act, if (playing) "♪" else "$n", 15f, if (playing) C.ACCENT else C.MUTED).apply { gravity = Gravity.CENTER }, act.dp(26))
     add(vbox(act) { add(text(act, title, 15f, bold = true, lines = 1)); add(text(act, line, 12f, C.MUTED, lines = 2)) }, 0, -2, 1f)

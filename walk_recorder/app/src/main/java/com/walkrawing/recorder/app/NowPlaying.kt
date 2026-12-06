@@ -26,9 +26,9 @@ class IconView(ctx: Context, kind: String, private val color: Int = C.TEXT, priv
         val cx = w / 2; val cy = h / 2
         var fg = color
         if (circle) {
-            paint.color = Color.WHITE
+            paint.color = C.ACCENT
             c.drawCircle(cx, cy, s / 2, paint)
-            fg = Color.parseColor("#111111")
+            fg = C.INK
         }
         paint.color = fg
         val u = s * (if (circle) 0.22f else 0.30f)               // 아이콘 반 크기

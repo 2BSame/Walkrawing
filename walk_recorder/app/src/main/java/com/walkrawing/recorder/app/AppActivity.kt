@@ -97,6 +97,7 @@ class AppActivity : AppCompatActivity() {
                 }
             }
         })
+        Starter.seedIfNeeded(this) { if (!isDestroyed) reloadAll() }      // 처음 열 때 앱에 든 기본 기록·노래·영상
         Player.listen(onPlayer)
         Library.listen(onLibrary)
         val start = intent?.getStringExtra("tab")
@@ -304,16 +305,22 @@ class AppActivity : AppCompatActivity() {
     private val tabs = listOf("home" to "⌂\n홈", "make" to "＋\n만들기", "library" to "≡\n보관함", "stats" to "▥\n통계")
 
     private fun buildNav() = hbox(this) {
-        setBackgroundColor(android.graphics.Color.parseColor("#090909"))
+        setBackgroundColor(android.graphics.Color.parseColor("#0F0F0E"))
         setPadding(0, dp(4), 0, dp(4))
     }
 
     private fun renderNav() {
         nav.removeAllViews()
         for ((key, label) in tabs) {
-            nav.add(text(this, label, 12f, if (key == tab) C.TEXT else C.MUTED, key == tab).apply {
-                gravity = Gravity.CENTER
-                setPadding(0, dp(4), 0, dp(4))
+            // 고른 탭은 금색 글자 + 아래 금색 점(걸음 하나)
+            val on = key == tab
+            nav.add(vbox(this) {
+                gravity = Gravity.CENTER_HORIZONTAL
+                add(text(this@AppActivity, label, 12f, if (on) C.ACCENT else C.MUTED, on).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(2)) }, -2)
+                add(View(this@AppActivity).apply {
+                    background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(if (on) C.ACCENT else 0) }
+                }, dp(5), dp(5))
+                setPadding(0, 0, 0, dp(3))
                 setOnClickListener { if (key == tab) { stacks[key]?.let { while (it.size > 1) it.removeAt(it.size - 1) }; showTop(fresh = true) } else select(key) }
             }, 0, -2, 1f)
         }

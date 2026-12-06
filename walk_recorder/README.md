@@ -44,7 +44,8 @@ walk_recorder/
 | 진행 알림 · 진행 단계 · 오류 코드 | `WorkService.kt`, `Step.kt` |
 | 기록·곡 고르기(날짜별·앨범별) | `RecordPicker.kt` |
 | 영상 · 3D 작품 | `VideoPart.kt`, `VideoMaker.kt`, `Works3D.kt`, `Sculpture3DActivity.kt`, `GaitReader.kt`, `SongAudio.kt`, `VideoPlayerActivity.kt` |
-| 보관함 데이터 · 나만의 보관함 · 걸음 기록 목록 | `Library.kt`(Offline), `LocalMine.kt`, `Sessions.kt`, `Models.kt`, `Examples.kt` |
+| 보관함 데이터 · 나만의 보관함 · 걸음 기록 목록 | `Library.kt`(Offline), `LocalMine.kt`, `Sessions.kt`, `Models.kt` |
+| 앱에 든 기본 데이터(처음 열 때 한 번: 기록 4개·하루 앨범·3D 영상) | `Starter.kt` (만들기: `tools/make_starter.py`, 파일은 `starter/`에 두고 git에는 올리지 않음) |
 | 재생 · 지금 재생 화면 | `Player.kt`, `NowPlaying.kt` |
 | 표지 편집기(앱 안 웹 화면) | `CoverActivity.kt` |
 | 기록 백업(내보내기·가져오기) | `Backup.kt` |

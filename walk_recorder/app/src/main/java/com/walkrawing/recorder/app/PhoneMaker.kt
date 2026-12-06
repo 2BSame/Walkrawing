@@ -92,12 +92,6 @@ object PhoneMaker {
         }).also { System.gc() }
     }
 
-    /** 앱에 든 예시 기록(Examples). 파일 이름의 날짜·시각(…2026-11-17_01-11-30)을 시작 시각 대신 쓸 수 있다 */
-    private fun exampleRecord(ctx: Context, name: String): Period.Record? = cache.getOrPut(Examples.key(name)) {
-        val m = Regex("""(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})""").find(name)
-        recordOf(Examples.file(ctx, name), Examples.key(name), m?.let { "${it.groupValues[1]} ${it.groupValues[2]}:${it.groupValues[3]}:${it.groupValues[4]}" })
-    }
-
     private fun recordOf(zip: File, source: String, fallbackStart: String?): Period.Record? =
         Period.recordOf(Analysis.analyze(zip), source, fallbackStart)
 
@@ -115,8 +109,7 @@ object PhoneMaker {
     fun records(ctx: Context): List<Period.Record> {
         val errs = ArrayList<String>()
         fun <T> tryRead(name: String, f: () -> T?): T? = try { f() } catch (e: Throwable) { errs += "$name: ${e.message ?: e.javaClass.simpleName}"; null }
-        val out = Sessions.all(ctx).filter { Sessions.finished(it) }.mapNotNull { s -> tryRead(s.name) { toRecord(ctx, s) } } +
-            Examples.names(ctx).mapNotNull { n -> tryRead("예시 " + n.removeSuffix(".zip")) { exampleRecord(ctx, n) } }
+        val out = Sessions.all(ctx).filter { Sessions.finished(it) }.mapNotNull { s -> tryRead(s.name) { toRecord(ctx, s) } }
         readErrors = errs
         return out.sortedBy { it.start }
     }

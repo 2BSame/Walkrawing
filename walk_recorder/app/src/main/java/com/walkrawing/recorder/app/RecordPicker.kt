@@ -46,7 +46,7 @@ fun songPicker(act: AppActivity, box: LinearLayout, items: List<Pair<Album, Trac
                 gravity = Gravity.CENTER
                 setPadding(act.dp(14), act.dp(8), act.dp(14), act.dp(8))
                 background = round(if (on) C.TEXT else C.PANEL2, 18f, act, if (on) null else C.LINE)
-                val fg = if (on) Color.parseColor("#111111") else C.TEXT
+                val fg = if (on) C.INK else C.TEXT
                 add(text(act, a.title, 14f, fg, bold = true, lines = 1))
                 add(text(act, "곡 ${byAlbum.getValue(a.id).size}개", 11f, if (on) fg else C.MUTED).apply { gravity = Gravity.CENTER })
                 setOnClickListener { if (pick.album != a.id) { pick.album = a.id; pick.picked = null; onChange() } }
@@ -62,7 +62,7 @@ fun songPicker(act: AppActivity, box: LinearLayout, items: List<Pair<Album, Trac
             val on = k == pick.picked
             add(hbox(act, 12) {
                 setPadding(act.dp(14), act.dp(10), act.dp(12), act.dp(10))
-                background = round(if (on) Color.parseColor("#231419") else C.PANEL, 12f, act, if (on) C.ACCENT else C.LINE)
+                background = round(if (on) C.PICKED else C.PANEL, 12f, act, if (on) C.ACCENT else C.LINE)
                 add(text(act, "${t.order}", 18f, if (on) C.ACCENT else C.MUTED, bold = true).apply { gravity = Gravity.CENTER }, act.dp(28))
                 add(vbox(act, gapDp = 4) {
                     add(text(act, t.title.ifBlank { a.title }, 15f, bold = true, lines = 1))
@@ -100,7 +100,7 @@ fun recordPicker(act: AppActivity, box: LinearLayout, rs: List<Period.Record>, p
                 gravity = Gravity.CENTER
                 setPadding(act.dp(14), act.dp(8), act.dp(14), act.dp(8))
                 background = round(if (on) C.TEXT else C.PANEL2, 18f, act, if (on) null else C.LINE)
-                val fg = if (on) Color.parseColor("#111111") else C.TEXT
+                val fg = if (on) C.INK else C.TEXT
                 add(text(act, "${ld.monthValue}/${ld.dayOfMonth} (${Period.WEEKDAYS[ld.dayOfWeek.value - 1]})", 14f, fg, bold = true))
                 add(text(act, "기록 ${list.size}개", 11f, if (on) fg else C.MUTED).apply { gravity = Gravity.CENTER })
                 setOnClickListener { if (pick.date != d) { pick.date = d; pick.picked.clear(); onChange() } }
@@ -128,7 +128,7 @@ fun recordPicker(act: AppActivity, box: LinearLayout, rs: List<Period.Record>, p
             }.getOrDefault("")
             add(hbox(act, 12) {
                 setPadding(act.dp(14), act.dp(10), act.dp(12), act.dp(10))
-                background = round(if (on) Color.parseColor("#231419") else C.PANEL, 12f, act, if (on) C.ACCENT else C.LINE)
+                background = round(if (on) C.PICKED else C.PANEL, 12f, act, if (on) C.ACCENT else C.LINE)
                 add(vbox(act) {
                     add(text(act, r.start.substring(11, 16), 18f, bold = true))
                     if (endHm.isNotEmpty()) add(text(act, "~ $endHm", 12f, C.MUTED))

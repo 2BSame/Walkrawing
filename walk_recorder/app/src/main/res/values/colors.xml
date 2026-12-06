@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 아이콘 바탕(어두운 숯색). 앱 화면 색은 app/Ui.kt의 C -->
+    <color name="ic_launcher_bg">#FF1E1E1E</color>
+</resources>
