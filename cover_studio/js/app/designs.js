@@ -170,6 +170,18 @@
       },
     },
     {
+      // 휴대폰 앱의 앨범 표지(점 나선)와 같은 모양. 색 '자동'이면 앱 색(숯·금)으로 칠한다.
+      id: 'spiral', name: '점 나선', desc: '앱 표지처럼, 걸음을 점으로 모은 나선', descDays: '앱 표지처럼, 그동안의 걸음을 점으로 모은 나선', autoPalette: 'app',
+      build(c) {
+        const b = bottomBlock(c, { bottom: 60, titleSize: 72 });
+        const L = [bg('spiral-bg', { mode: 'solid', c1: 'p:bg0' }),
+          { id: 'spiral-dots', type: 'spiral', params: {}, transform: fitInto(40, b.artBottom, 860) }];
+        if (c.hasTitle) L.push(title('spiral-title', { size: 72, weight: 900 }, 60, b.titleY));
+        if (c.statRows) L.push(stats('spiral-stats', c.keys, {}, 60, b.statsY));
+        return { layers: L, effects: { grain: 0.08 } };
+      },
+    },
+    {
       id: 'brush', name: '붓 자국', desc: '걸음을 붓으로 찍은 자국, 기록마다 한 줄', descDays: '걸음을 붓으로 찍은 자국, 하루(월간은 한 주) 한 줄',
       build(c) {
         const b = bottomBlock(c, { bottom: 60, titleSize: 56 });
@@ -203,7 +215,7 @@
     const ctx = { data: P ? null : data, P: P || null, parts, keys, hasTitle: !!meta.title.trim(), statRows: n ? Math.ceil(n / cols) : 0 };
     const b = d.build(ctx);
     return {
-      palette: sel.palette || 'auto',
+      palette: (!sel.palette || sel.palette === 'auto') && d.autoPalette ? d.autoPalette : (sel.palette || 'auto'),
       customPalette: null,
       meta,
       layers: b.layers,

@@ -34,7 +34,7 @@
     keyOf(L, env, size) {
       let extra = '';
       if (L.type === 'text' || L.type === 'stats') extra = JSON.stringify(env.doc.meta) + '|' + env.fontVersion + '|' + env.dataVersion;
-      if (L.type === 'viz' || L.type === 'days' || L.type === 'brush' || (L.type === 'background' && L.mode === 'mesh')) extra = String(env.dataVersion);
+      if (L.type === 'viz' || L.type === 'days' || L.type === 'brush' || L.type === 'spiral' || (L.type === 'background' && L.mode === 'mesh')) extra = String(env.dataVersion);
       return `${size}|${env.palKey}|${extra}|${JSON.stringify(L)}`;
     }
 

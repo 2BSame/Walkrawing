@@ -9,6 +9,8 @@
   'use strict';
 
   const PALETTES = [
+    // 휴대폰 앱과 같은 색: 숯색 바탕 + 금색 · 연한 금색 · 흰 점(walk_recorder Ui.kt의 C.DOTS)
+    { id: 'app', name: '앱 색(숯·금)', bg: ['#282623', '#1e1d1b'], ink: ['#e09a3a', '#ebc277', '#e9e6df', '#a39a8a', '#c9853a'], text: '#f4ecdc' },
     { id: 'dawn', name: '새벽', bg: ['#26315a', '#e9a28f'], ink: ['#fde2c8', '#f6b89a', '#e98a8a', '#b689c0', '#8fa6d8'], text: '#fff6ee' },
     { id: 'noon', name: '한낮', bg: ['#f4efe6', '#dfe9f0'], ink: ['#1f4e79', '#2f7fb5', '#e4572e', '#f3a712', '#29335c'], text: '#1b1b1b' },
     { id: 'sunset', name: '노을', bg: ['#2b1638', '#f26b38'], ink: ['#ffd166', '#ff9f43', '#ef476f', '#c33c8f', '#7b2d8b'], text: '#fff1e0' },

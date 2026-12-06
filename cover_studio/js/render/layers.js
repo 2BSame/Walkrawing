@@ -79,6 +79,14 @@
     ctx.restore();
   }
 
+  // 점 나선(styles/spiral.js) — 휴대폰 앱 표지와 같은 모양
+  function renderSpiral(ctx, L, env) {
+    if (!WC.spiral) return;
+    ctx.save();
+    WC.spiral.draw(ctx, Object.assign(WC.spiral.defaults(), L.params), env);
+    ctx.restore();
+  }
+
   // 붓 자국(styles/brush.js)
   function renderBrush(ctx, L, env) {
     if (!WC.brush) return;
@@ -192,6 +200,7 @@
     viz: renderViz,
     days: renderDays,
     brush: renderBrush,
+    spiral: renderSpiral,
     text: renderText,
     stats: renderStats,
   };
