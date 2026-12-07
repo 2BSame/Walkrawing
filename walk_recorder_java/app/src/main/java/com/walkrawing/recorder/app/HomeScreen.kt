@@ -17,6 +17,14 @@ class HomeScreen(act: AppActivity) : Screen(act) {
         add(act.refreshButton(this@HomeScreen), act.dp(44), act.dp(44))
         add(IconView(act, "gear").apply { contentDescription = "설정"; setOnClickListener { act.openSettings() } }, act.dp(44), act.dp(44))
     }) {
+        // 앱 이름 줄: 점 나선 로고 + WALKRAWING(아이콘과 같은 모양)
+        add(hbox(act, 10) {
+            add(SpiralMark(act, dots = 22, spread = 1.3f), act.dp(34), act.dp(34))
+            add(vbox(act) {
+                add(text(act, "WALKRAWING", 13f, C.ACCENT, bold = true).apply { letterSpacing = 0.18f })
+                add(text(act, "걸음이 모여 하나의 작품이 됩니다", 12f, C.MUTED))
+            }, 0, -2, 1f)
+        })
         val songs = Library.albums.sumOf { it.doneTracks.size }
         add(hint(act, "앨범 ${Library.albums.size}개 · 곡 ${songs}개 · 나만의 보관함 ${Library.mine.sumOf { it.songs.size }}곡"))
         // 곡을 만드는 중이면 맨 위에 지금 곡과 진행. 누르면 만들기 화면
@@ -44,6 +52,6 @@ class HomeScreen(act: AppActivity) : Screen(act) {
         sessions.forEach { s ->
             add(text(act, "${s.name.removePrefix("walk_").replace('_', ' ')} · ${if (Sessions.finished(s)) "기록 끝남" else "기록 중"}", 14f, C.MUTED))
         }
-        if (Examples.names(act).isNotEmpty()) add(hint(act, "예시 기록 ${Examples.names(act).size}개가 들어 있어, 아직 걷지 않았어도 곡과 영상을 만들어 볼 수 있습니다."))
+        if (Starter.busy) add(hint(act, "앱에 든 기본 걸음 기록·노래·영상을 준비하고 있습니다. 잠시 뒤 새로고침하세요."))
     }
 }

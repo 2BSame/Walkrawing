@@ -92,7 +92,7 @@ class MakeScreen(act: AppActivity) : Screen(act) {
             list?.forEach { c ->
                 val on = c.id == target
                 add(vbox(act, padDp = 14, gapDp = 4) {
-                    background = round(if (on) android.graphics.Color.parseColor("#231419") else C.PANEL, 14f, act, if (on) C.ACCENT else null)
+                    background = round(if (on) C.PICKED else C.PANEL, 14f, act, if (on) C.ACCENT else null)
                     add(text(act, c.title, 16f, bold = true))
                     setOnClickListener { target = c.id; act.redraw() }
                 })
@@ -205,12 +205,6 @@ class MakeScreen(act: AppActivity) : Screen(act) {
                 add(text(act, s.name.removePrefix("walk_").replace('_', ' '), 15f, bold = true))
                 add(hint(act, "${s.meta?.status ?: "?"} · ${"%.1f".format(s.sizeBytes / 1e6)}MB · ${if (Sessions.finished(s)) "기록 끝남" else "기록 중"}"))
             })
-        }
-        val ex = Examples.names(act)
-        if (ex.isNotEmpty()) {
-            add(section(act, "예시 걸음 기록"))
-            add(hint(act, "앱에 들어 있는 예시 기록입니다."))
-            ex.forEach { add(text(act, it.removeSuffix(".zip"), 14f, C.MUTED)) }
         }
     }
 }

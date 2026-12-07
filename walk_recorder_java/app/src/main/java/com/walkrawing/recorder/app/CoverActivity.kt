@@ -94,7 +94,6 @@ class CoverActivity : AppCompatActivity() {
                 return runCatching {
                     if (path.startsWith("/rec/")) {
                         val name = path.removePrefix("/rec/").removeSuffix(".zip")
-                        Examples.fileForKey(this@CoverActivity, name)?.let { return WebResourceResponse("application/zip", null, FileInputStream(it)) }
                         val dir = SessionStore(sessionsRoot(this@CoverActivity)).list().firstOrNull { it.name == name }?.dir ?: return null
                         val zip = SessionStore(sessionsRoot(this@CoverActivity)).exportZip(dir, exportsDir(this@CoverActivity))
                         WebResourceResponse("application/zip", null, object : FileInputStream(zip) { override fun close() { super.close(); zip.delete() } })

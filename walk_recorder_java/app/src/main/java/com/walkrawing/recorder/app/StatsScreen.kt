@@ -133,7 +133,7 @@ class StatsScreen(act: AppActivity) : Screen(act) {
                 val d = r.day!!
                 add(vbox(act, padDp = 12, gapDp = 2) {
                     background = round(C.PANEL, 10f, act, C.LINE)
-                    add(text(act, whenText(r.start) + if (r.source.startsWith(Examples.PREFIX)) "  · 예시" else "", 15f, bold = true))
+                    add(text(act, whenText(r.start), 15f, bold = true))
                     add(hint(act, "${"%,d".format(d.steps)}걸음 · ${hm(d.durationSec)} · 템포 ${d.meanCadence.toInt()}걸음/분 · ${"%.2f".format(d.totalDistM / 1000)}km"))
                 })
             }

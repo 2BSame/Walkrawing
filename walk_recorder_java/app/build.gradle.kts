@@ -83,10 +83,10 @@ val copyCoverStudio by tasks.registering(Copy::class) {
     }
     into(layout.buildDirectory.dir("generated/coverAssets/cover_studio"))
 }
-// 예시 걸음 기록(2026-11-24 사용자 지시): 저장소의 music/data에 있는 실제 기록 zip을 앱에 넣는다. GPS가 있어 저장소에는 없고 빌드할 때만 복사
-// (이 PC에 music/data가 없으면 예시 없이 빌드된다). 앱은 Examples.kt가 assets/examples를 읽는다
-val copyExampleRecords by tasks.registering(Copy::class) {
-    from(rootProject.layout.projectDirectory.dir("../music/data")) { include("*.zip") }
-    into(layout.buildDirectory.dir("generated/coverAssets/examples"))
+// 앱에 든 기본 데이터(2026-12-06 사용자 지시): 사용자가 준 걸음 기록 일부 + 미리 만든 하루 노래·3D 영상(기록 내보내기와 같은 zip).
+// GPS가 있어 저장소에는 없다(walk_recorder_java/starter/, git 제외). 없으면 기본 데이터 없이 빌드된다. 앱은 Starter.kt가 처음 열 때 한 번 가져온다
+val copyStarter by tasks.registering(Copy::class) {
+    from(rootProject.layout.projectDirectory.dir("starter")) { include("walkrawing_starter.zip") }
+    into(layout.buildDirectory.dir("generated/coverAssets/starter"))
 }
-tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(copyCoverStudio, copyExampleRecords) }
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(copyCoverStudio, copyStarter) }

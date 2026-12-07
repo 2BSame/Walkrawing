@@ -84,7 +84,7 @@ class VideoPart(private val act: AppActivity, private val owner: Screen) {
     }
 
     private fun card(title: String, line: String, on: Boolean, onClick: () -> Unit) = vbox(act, padDp = 14, gapDp = 4) {
-        background = round(if (on) android.graphics.Color.parseColor("#231419") else C.PANEL, 14f, act, if (on) C.ACCENT else null)
+        background = round(if (on) C.PICKED else C.PANEL, 14f, act, if (on) C.ACCENT else null)
         add(text(act, title, 16f, bold = true, lines = 1))
         add(hint(act, line))
         setOnClickListener { onClick() }

@@ -14,3 +14,6 @@ app/.cxx/
 
 # 앱 서명 키(따로 백업해 둘 것, git에는 올리지 않는다)
 keystore/
+
+# 앱에 든 기본 데이터(실제 걸음 기록·GPS 포함). Starter.kt 참고
+starter/
